@@ -1,0 +1,3007 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-02-12"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+
+#0. Packages & functions
+```{r Packages & ggplot theme}
+showtext::showtext_auto()
+
+library(vegan)
+library(reshape)
+library(reshape2)
+library(grDevices)
+#library(plyr)
+library(ggplot2)
+library(gridExtra)
+library(RColorBrewer)
+library(stringr)
+library(dplyr)
+library(MetBrewer)
+library(RColorBrewer)  
+library(viridis)
+library(scales)
+
+
+colV=met.brewer("Hokusai1", n = 5)
+
+theme_laet2=function(){
+  theme_classic(11) +
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5, size=14,color="gray40",vjust=1))+
+    theme(axis.text.y = element_text(angle = 0,  size=14,color="gray40")) +
+    theme(axis.title = element_text(  size=20,color="black", face="bold"))+
+    theme(axis.line.x = element_line(color='black', size=0.5)) +
+    theme(axis.line.y = element_line(color='black', size=0.5)) +
+    theme(legend.position='right') +
+    theme(legend.key=element_rect(fill = NULL, colour = "white", size = NULL, linetype = NULL, color = NULL)) +
+    theme(plot.title = element_text(face = "bold", size=16,lineheight=1, colour="gray40"))+
+    theme(strip.text = element_text(size = 16, face="bold.italic", colour = "gray50", angle = 0))+
+    theme(strip.background = element_rect(color="black", fill="gray90", size=1, linetype="solid"))+
+    theme(panel.background = element_rect(fill = "white", colour = "black",size = 1, linetype = "solid"),
+          panel.grid = element_blank())
+}
+
+
+theme_laet3=function(){ theme(text = element_text(size=12), 
+        axis.text.x = element_text(angle=45,hjust = 1),
+        legend.position = c(0.9, 0.7),
+        legend.title = element_blank(),
+        legend.background = element_blank(),
+        strip.background = element_blank(),
+        strip.text.x = element_blank(),
+        legend.text.align = 0,
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank())}
+ 
+ 
+#### Necessary theme for NMDS ####
+theme_blank = function(base_size = 12, base_family = "") { 
+  theme_grey(base_size = base_size, base_family = base_family) %+replace%
+    
+    theme(
+      # Specify axis options
+      axis.line = element_blank(), 
+      axis.text.x = element_text(size = base_size*0.7, color = "black", lineheight = 0.9),  
+      axis.text.y = element_text(size = base_size*0.7, color = "black", lineheight = 0.9),  
+      axis.ticks = NULL,  
+      axis.title.x = element_text(size = base_size*0.9, color = "black", margin = margin(0, 10, 0, 0)),  
+      axis.title.y = element_text(size = base_size*0.9, color = "black", angle = 90, margin = margin(0, 10, 0, 0)),  
+      axis.ticks.length = unit(0.3, "lines"),   
+      # Specify legend options
+      legend.key.height = NULL,  
+      legend.key.width = NULL,      
+      legend.text = element_text(size = base_size*0.8, color = "black"),  
+      legend.title = element_text(size = base_size*0.8, face = "bold", hjust = 0, color = "black"),  
+      legend.text.align = NULL,  
+      legend.title.align = NULL,  
+      legend.direction = "vertical",  
+      legend.box = NULL, 
+      # Specify panel options
+      panel.background = element_rect(fill = "white", color  =  NA),  
+      panel.border = element_rect(fill = NA, color = "black"),  
+      panel.grid.major = element_line(color = "white"),  
+      panel.grid.minor = element_line(color = "white"),  
+      # Specify facetting options
+      strip.background = NULL,  
+      strip.text.x = element_text(size = base_size*0.7, color = "black"),  
+      strip.text.y = element_text(size = base_size*0.7, color = "black",angle = -90),  
+      # Specify plot options
+      plot.title = element_text(size = base_size*1.2, color = "black"),  
+      plot.margin = unit(rep(1, 4), "lines")
+      
+    )
+}
+
+
+theme_laet3bis=function(){ theme(text = element_text(size=12), 
+        axis.text.x = element_text(angle=45,hjust = 1),
+        legend.background = element_blank(),
+        legend.text.align = 0,
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank())}
+```
+
+```{r Functions : summary SE}
+summarySE=function(data = NULL, measurevar, groupvars = NULL, na.rm = FALSE, conf.interval = 0.95) {
+    library(plyr)
+    
+    # Collapse the data
+    datac=ddply(data, groupvars, .fun = function(xx) {
+        data.frame(
+            N = length(xx[[measurevar]]),
+            mean = mean(xx[[measurevar]], na.rm = na.rm),
+            sd = sd(xx[[measurevar]], na.rm = na.rm)
+        )
+    })
+    
+    # Rename the "mean" column correctly
+    colnames(datac)[colnames(datac) == "mean"]=measurevar
+    
+    # Calculate standard error and confidence intervals
+    datac$se=datac$sd / sqrt(datac$N)  # Standard error of the mean
+    ciMult=qt(conf.interval / 2 + .5, datac$N - 1)  # T-distribution critical value
+    datac$ci=datac$se * ciMult  # Confidence interval
+
+    return(datac)
+}
+
+round2 = function(x, digits) {
+  posneg = sign(x)
+  z = abs(x)*10^digits
+  z = z + 0.5 + sqrt(.Machine$double.eps)
+  z = trunc(z)
+  z = z/10^digits
+  z*posneg
+}
+
+```
+
+#1. Datasets
+##1.1. Long format
+```{r Dataset "sub" : transects since 2005}
+sub<-read.table("~/Documents/PhD/AMP 2025/Data/AMPsubstrat4.csv",header=T,sep=";",dec=".")
+
+sub=sub %>%
+  mutate(Habitat = str_replace_all(Habitat, ".*Barrier.*", "Barrier reef"))
+unique(sub$Habitat)
+
+
+##choisir march
+sub=subset(sub, sub$Season=="Mar")
+##enlever atiha, peu d'années
+sub$Marine.Area=as.factor(sub$Marine.Area)
+sub=subset(sub, sub$Marine.Area!="Atiha")
+unique(droplevels(as.factor(sub$Marine.Area)))
+##enlever nuarei, peu d'années
+sub=subset(sub, sub$Marine.Area!="Nuarei")
+
+sub$Marine.Area=droplevels(sub$Marine.Area)
+unique(droplevels(as.factor(sub$Marine.Area)))
+```
+
+```{r Corals only, by habitats}
+# Keep corals only
+cor<-c("Acanthastrea","Acropora","Astrea", "Astreopora","CorNonId","Coscinaraea","Cyphastrea","Dipsastrea","Fungia","Gardineroseris","Goniastrea","Herpolitha","Leptastrea","Leptoseris","Lobophyllia","Millepora","Montipora","Napopora","Pavona","Pocillopora","Phymastrea","Porites","Psammocora")
+
+# Keep Selected habitat: Barriere
+sub.br<-subset(sub,Habitat=="Barrier reef")
+sub.br.cor<-sub.br[sub.br$Substrate %in% cor,]
+
+
+# fringing
+sub.fr<-subset(sub,Habitat=="Fringing reef")
+sub.fr.cor<-sub.fr[sub.fr$Substrate %in% cor,]
+
+#fore reef
+sub.pe<-subset(sub,Habitat=="Outer slope")
+sub.pe.cor<-sub.pe[sub.pe$Substrate %in% cor,]
+```
+
+
+## 1.2. Wide format : species x site matrix
+```{r Transects wide format (sub wide)}
+# Summarise data
+#sub.plot<-summarySE(sub, measurevar="proportion",groupvars=c("Year","Habitat","Substrate"))
+
+### Transform to site species matrix
+data1<-sub
+data1$Year=as.numeric(data1$Year)
+data1$Transect=as.numeric(data1$Transect)
+
+# alternative reshape
+data2 = data1
+names(data2) = tolower(names(data2))
+data_temp = melt(data2, id=c("year","season","date","marine.area","habitat","transect","substrate"), measure.vars="proportion", na.rm=FALSE)
+cover = cast(data_temp,year+season+date+marine.area+habitat+transect ~ substrate,sum,add.missing = F)
+
+
+colnames(cover[15])
+names(cover)[15]<-"CorNonId"
+str(cover)
+```
+
+```{r Corals only, by habitats}
+#Outer slope 
+cov.pe<-subset(cover,habitat=="Outer slope")
+coral.pe=cov.pe[, names(cov.pe) %in% cor]
+coral.pe=cbind(cov.pe[,1:6],coral.pe)
+cor.tot.pe<-data.frame(coral.pe[,1:6],rowSums(coral.pe[,7:27]))
+names(cor.tot.pe)[7]<-"total"
+
+#Fringing reef
+cov.fr<-subset(cover,habitat=="Fringing reef")
+coral.fr=cov.fr[, names(cov.fr) %in% cor]
+coral.fr=cbind(cov.fr[,1:6],coral.fr)
+cor.tot.fr<-data.frame(coral.fr[,1:6],rowSums(coral.fr[,7:27]))
+names(cor.tot.fr)[7]<-"total"
+
+#Barrier 
+cov.br<-subset(cover,habitat=="Barrier reef")
+coral.br=cov.br[, names(cov.br) %in% cor]
+coral.br=cbind(cov.br[,1:6],coral.br)
+cor.tot.br<-data.frame(coral.br[,1:6],rowSums(coral.br[,7:27]))
+names(cor.tot.br)[7]<-"total"
+```
+
+
+
+
+#2. Moorea map
+```{r}
+library(ggplot2)
+library(osmdata)
+library(sf)
+
+station<-read.table("~/Documents/PhD/AMP 2025/Data/SiteAMPMooreaGPS_sansnuarei.csv",header=T,sep=";",dec=".")
+##ATTNTION LES GROUPES DANS STATION SONT RENTRES A LA MAIN
+station_nom<-read.table("~/Documents/PhD/AMP 2025/Data/SiteAMPMooreaGPS-NOM_sansnuarei.csv",header=T,sep=";",dec=".")
+
+# Convertir les points en objet spatial (sf)
+stations_sf=st_as_sf(station, coords = c("lon", "lat"), crs = 4326)
+
+# Définir les limites géographiques de Moorea
+bbox=c(-149.95, -17.62, -149.7, -17.42)  # Élargir légèrement les bordures
+
+
+# Obtenir les données des lignes de côte
+moorea_coastline=opq(bbox = bbox) %>%
+  add_osm_feature(key = "natural", value = "coastline") %>%
+  osmdata_sf()
+
+# Obtenir les données pour les eaux lagonaires
+moorea_lagoon=opq(bbox = bbox) %>%
+  add_osm_feature(key = "water", value = "lagoon") %>%
+  osmdata_sf()
+
+# Obtenir les données pour les récifs (pente récifale)
+moorea_reef=opq(bbox = bbox) %>%
+  add_osm_feature(key = "natural", value = "reef") %>%
+  osmdata_sf()
+
+# Extraire les géométries pertinentes
+coastline=moorea_coastline$osm_lines
+lagoon=moorea_lagoon$osm_polygons
+reef=moorea_reef$osm_polygons
+
+# Tracer les contours de Moorea, le lagon et la pente récifale
+moorea_map=ggplot() +
+  geom_sf(data = coastline, color = "black", size = 0.7) +  # Lignes de côte
+  geom_sf(data = lagoon, fill = "gray30", alpha = 0.5) +   # Lagon
+  geom_sf(data = reef, fill = "gray90", alpha = 0.5) +    # Récifs
+  theme_minimal() +
+  labs(
+    title = "",
+    x = "Longitude",
+    y = "Latitude"
+  )+theme_void() +geom_sf(data = stations_sf, aes(color = Type, shape=Type), size = 3) +geom_text(data = station_nom, aes(x = lon, y = lat, label = Site), 
+            hjust = -0.1, vjust = -0.5, size = 3.5, color = "black") 
+
+moorea_map+theme(legend.position = "none")+scale_color_manual(
+    values = c("Frangeant" = "#F7C8A4FF",  # Vert menthe
+               "Barriere" = "#979A9BFF",  # Bleu pastel
+               "Penteexterne" = "#497889FF")  # Corail
+  ) +coord_sf(xlim = c(-149.94, -149.725), ylim = c(-17.6, -17.46)) 
+
+ggsave(filename = "~/Documents/PhD/AMP 2025/Results/Moorea_map.pdf",  plot = moorea_map,  height = 6, width = 7)
+```
+
+
+#3. Coral cover dynamics 
+## Fore reef
+```{r Coral cover dynamics by main genera (and all) by sites}
+tot.pe<-summarySE(cor.tot.pe,measurevar="total",groupvars=c("marine.area","year"))
+colnames(tot.pe)[4]="mean"
+tot.pe$Category="All species"
+poc.pe<-summarySE(coral.pe, measurevar="Pocillopora",groupvars=c("marine.area","year"))
+colnames(poc.pe)[4]="mean"
+poc.pe$Category="Pocillopora"
+acr.pe<-summarySE(coral.pe, measurevar="Acropora",groupvars=c("marine.area","year"))
+colnames(acr.pe)[4]="mean"
+acr.pe$Category="Acropora"
+por.pe<-summarySE(coral.pe, measurevar="Porites",groupvars=c("marine.area","year"))
+colnames(por.pe)[4]="mean"
+por.pe$Category="Porites"
+mon.pe<-summarySE(coral.pe, measurevar="Montipora",groupvars=c("marine.area","year"))
+colnames(mon.pe)[4]="mean"
+mon.pe$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.pe,poc.pe,acr.pe,por.pe,mon.pe)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tiahura","Motu Ahi","Tetaiuo","Entre 2 baies", "Temae","Taotaha","Pihaena","Maatea","Haapiti", "Aroa", "Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=5,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fore reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fore_reef_dynamics_over_time_vertical.pdf",width=9,height=12)
+
+
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tetaiuo","Taotaha","Haapiti","Tiahura","Entre 2 baies","Pihaena","Aroa","Motu Ahi","Temae","Maatea","Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fore reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fore_reef_dynamics_over_time_horizontal.pdf",width=12,height=9)
+```
+
+```{r Coral cover dynamics by main genera (and all) by coast}
+coral.pe$Coast[coral.pe$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+coral.pe$Coast[coral.pe$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+coral.pe$Coast[coral.pe$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+cor.tot.pe$Coast[cor.tot.pe$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+cor.tot.pe$Coast[cor.tot.pe$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+cor.tot.pe$Coast[cor.tot.pe$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+
+
+tot.pe<-summarySE(cor.tot.pe,measurevar="total",groupvars=c("Coast","year"))
+colnames(tot.pe)[4]="mean"
+tot.pe$Category="All species"
+poc.pe<-summarySE(coral.pe, measurevar="Pocillopora",groupvars=c("Coast","year"))
+colnames(poc.pe)[4]="mean"
+poc.pe$Category="Pocillopora"
+acr.pe<-summarySE(coral.pe, measurevar="Acropora",groupvars=c("Coast","year"))
+colnames(acr.pe)[4]="mean"
+acr.pe$Category="Acropora"
+por.pe<-summarySE(coral.pe, measurevar="Porites",groupvars=c("Coast","year"))
+colnames(por.pe)[4]="mean"
+por.pe$Category="Porites"
+mon.pe<-summarySE(coral.pe, measurevar="Montipora",groupvars=c("Coast","year"))
+colnames(mon.pe)[4]="mean"
+mon.pe$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.pe,poc.pe,acr.pe,por.pe,mon.pe)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$Coast=factor(coral_cover_dynamics$Coast,levels=c("West","North","East"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~Coast,ncol=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fore reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fore_reef_dynamics_over_time_by_coast.pdf",width=12,height=4)
+```
+
+
+```{r Coral cover dynamics by main genera (and all) OVER ALL SITES}
+tot.pe<-summarySE(cor.tot.pe,measurevar="total",groupvars=c("year"))
+colnames(tot.pe)[3]="mean"
+tot.pe$Category="All species"
+poc.pe<-summarySE(coral.pe, measurevar="Pocillopora",groupvars=c("year"))
+colnames(poc.pe)[3]="mean"
+poc.pe$Category="Pocillopora"
+acr.pe<-summarySE(coral.pe, measurevar="Acropora",groupvars=c("year"))
+colnames(acr.pe)[3]="mean"
+acr.pe$Category="Acropora"
+por.pe<-summarySE(coral.pe, measurevar="Porites",groupvars=c("year"))
+colnames(por.pe)[3]="mean"
+por.pe$Category="Porites"
+mon.pe<-summarySE(coral.pe, measurevar="Montipora",groupvars=c("year"))
+colnames(mon.pe)[3]="mean"
+mon.pe$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.pe,poc.pe,acr.pe,por.pe,mon.pe)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+#colV=met.brewer("Hokusai1", n = 5)
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.002, 0.002))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.002, 0.002))+
+  labs(y="% cover",x="",title="Fore reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position=c(0.2,0.75),legend.direction="vertical",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white"),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fore_reef_dynamics_over_time_allsites.pdf",width=5,height=4)
+```
+
+
+
+
+## Barrier reef
+```{r Coral cover dynamics by main genera (and all) by sites}
+tot.br<-summarySE(cor.tot.br,measurevar="total",groupvars=c("marine.area","year"))
+colnames(tot.br)[4]="mean"
+tot.br$Category="All species"
+poc.br<-summarySE(coral.br, measurevar="Pocillopora",groupvars=c("marine.area","year"))
+colnames(poc.br)[4]="mean"
+poc.br$Category="Pocillopora"
+acr.br<-summarySE(coral.br, measurevar="Acropora",groupvars=c("marine.area","year"))
+colnames(acr.br)[4]="mean"
+acr.br$Category="Acropora"
+por.br<-summarySE(coral.br, measurevar="Porites",groupvars=c("marine.area","year"))
+colnames(por.br)[4]="mean"
+por.br$Category="Porites"
+mon.br<-summarySE(coral.br, measurevar="Montipora",groupvars=c("marine.area","year"))
+colnames(mon.br)[4]="mean"
+mon.br$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.br,poc.br,acr.br,por.br,mon.br)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tiahura","Motu Ahi","Tetaiuo","Entre 2 baies", "Temae","Taotaha","Pihaena","Maatea","Haapiti", "Aroa", "Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=5,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Barrier reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Barrier_reef_dynamics_over_time_vertical.pdf",width=9,height=12)
+
+
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tetaiuo","Taotaha","Haapiti","Tiahura","Entre 2 baies","Pihaena","Aroa","Motu Ahi","Temae","Maatea","Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Barrier reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Barrier_reef_dynamics_over_time_horizontal.pdf",width=12,height=9)
+```
+
+```{r Coral cover dynamics by main genera (and all) by coast}
+coral.br$Coast[coral.br$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+coral.br$Coast[coral.br$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+coral.br$Coast[coral.br$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+cor.tot.br$Coast[cor.tot.br$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+cor.tot.br$Coast[cor.tot.br$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+cor.tot.br$Coast[cor.tot.br$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+
+
+tot.br<-summarySE(cor.tot.br,measurevar="total",groupvars=c("Coast","year"))
+colnames(tot.br)[4]="mean"
+tot.br$Category="All species"
+poc.br<-summarySE(coral.br, measurevar="Pocillopora",groupvars=c("Coast","year"))
+colnames(poc.br)[4]="mean"
+poc.br$Category="Pocillopora"
+acr.br<-summarySE(coral.br, measurevar="Acropora",groupvars=c("Coast","year"))
+colnames(acr.br)[4]="mean"
+acr.br$Category="Acropora"
+por.br<-summarySE(coral.br, measurevar="Porites",groupvars=c("Coast","year"))
+colnames(por.br)[4]="mean"
+por.br$Category="Porites"
+mon.br<-summarySE(coral.br, measurevar="Montipora",groupvars=c("Coast","year"))
+colnames(mon.br)[4]="mean"
+mon.br$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.br,poc.br,acr.br,por.br,mon.br)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$Coast=factor(coral_cover_dynamics$Coast,levels=c("West","North","East"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~Coast,ncol=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Barrier reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Barrier_reef_dynamics_over_time_by_coast.pdf",width=12,height=4)
+```
+
+
+```{r Coral cover dynamics by main genera (and all) OVER ALL SITES}
+tot.br<-summarySE(cor.tot.br,measurevar="total",groupvars=c("year"))
+colnames(tot.br)[3]="mean"
+tot.br$Category="All species"
+poc.br<-summarySE(coral.br, measurevar="Pocillopora",groupvars=c("year"))
+colnames(poc.br)[3]="mean"
+poc.br$Category="Pocillopora"
+acr.br<-summarySE(coral.br, measurevar="Acropora",groupvars=c("year"))
+colnames(acr.br)[3]="mean"
+acr.br$Category="Acropora"
+por.br<-summarySE(coral.br, measurevar="Porites",groupvars=c("year"))
+colnames(por.br)[3]="mean"
+por.br$Category="Porites"
+mon.br<-summarySE(coral.br, measurevar="Montipora",groupvars=c("year"))
+colnames(mon.br)[3]="mean"
+mon.br$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.br,poc.br,acr.br,por.br,mon.br)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+#colV=met.brewer("Hokusai1", n = 5)
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.002, 0.002))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.002, 0.002))+
+  labs(y="% cover",x="",title="Barrier reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position=c(0.2,0.75),legend.direction="vertical",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white"),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Barrier_reef_dynamics_over_time_allsites.pdf",width=5,height=4)
+```
+
+
+
+
+## Fringing reef
+```{r Coral cover dynamics by main genera (and all) by sites}
+tot.fr<-summarySE(cor.tot.fr,measurevar="total",groupvars=c("marine.area","year"))
+colnames(tot.fr)[4]="mean"
+tot.fr$Category="All species"
+poc.fr<-summarySE(coral.fr, measurevar="Pocillopora",groupvars=c("marine.area","year"))
+colnames(poc.fr)[4]="mean"
+poc.fr$Category="Pocillopora"
+acr.fr<-summarySE(coral.fr, measurevar="Acropora",groupvars=c("marine.area","year"))
+colnames(acr.fr)[4]="mean"
+acr.fr$Category="Acropora"
+por.fr<-summarySE(coral.fr, measurevar="Porites",groupvars=c("marine.area","year"))
+colnames(por.fr)[4]="mean"
+por.fr$Category="Porites"
+mon.fr<-summarySE(coral.fr, measurevar="Montipora",groupvars=c("marine.area","year"))
+colnames(mon.fr)[4]="mean"
+mon.fr$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.fr,poc.fr,acr.fr,por.fr,mon.fr)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tiahura","Motu Ahi","Tetaiuo","Entre 2 baies", "Temae","Taotaha","Pihaena","Maatea","Haapiti", "Aroa", "Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=5,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fringing reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fringing_reef_dynamics_over_time_vertical.pdf",width=9,height=12)
+
+
+
+coral_cover_dynamics$marine.area=factor(coral_cover_dynamics$marine.area,levels=c("Gendron","Tetaiuo","Taotaha","Haapiti","Tiahura","Entre 2 baies","Pihaena","Aroa","Motu Ahi","Temae","Maatea","Afareaitu"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fringing reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fringing_reef_dynamics_over_time_horizontal.pdf",width=12,height=9)
+```
+
+```{r Coral cover dynamics by main genera (and all) by coast}
+coral.fr$Coast[coral.fr$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+coral.fr$Coast[coral.fr$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+coral.fr$Coast[coral.fr$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+cor.tot.fr$Coast[cor.tot.fr$marine.area %in% c("Tiahura","Entre 2 baies","Pihaena","Aroa")]="North"
+cor.tot.fr$Coast[cor.tot.fr$marine.area %in% c("Gendron","Tetaiuo","Taotaha","Haapiti")]="West"
+cor.tot.fr$Coast[cor.tot.fr$marine.area %in% c("Motu Ahi","Temae","Maatea","Afareaitu")]="East"
+
+
+
+tot.fr<-summarySE(cor.tot.fr,measurevar="total",groupvars=c("Coast","year"))
+colnames(tot.fr)[4]="mean"
+tot.fr$Category="All species"
+poc.fr<-summarySE(coral.fr, measurevar="Pocillopora",groupvars=c("Coast","year"))
+colnames(poc.fr)[4]="mean"
+poc.fr$Category="Pocillopora"
+acr.fr<-summarySE(coral.fr, measurevar="Acropora",groupvars=c("Coast","year"))
+colnames(acr.fr)[4]="mean"
+acr.fr$Category="Acropora"
+por.fr<-summarySE(coral.fr, measurevar="Porites",groupvars=c("Coast","year"))
+colnames(por.fr)[4]="mean"
+por.fr$Category="Porites"
+mon.fr<-summarySE(coral.fr, measurevar="Montipora",groupvars=c("Coast","year"))
+colnames(mon.fr)[4]="mean"
+mon.fr$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.fr,poc.fr,acr.fr,por.fr,mon.fr)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+coral_cover_dynamics$Coast=factor(coral_cover_dynamics$Coast,levels=c("West","North","East"))
+
+colV=met.brewer("Hokusai1", n = 5)
+
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~Coast,ncol=3,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.004, 0.004))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.004, 0.004))+
+  labs(y="% cover",x="",title="Fringing reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white",size=1),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fringing_reef_dynamics_over_time_by_coast.pdf",width=12,height=4)
+```
+
+
+```{r Coral cover dynamics by main genera (and all) OVER ALL SITES}
+tot.fr<-summarySE(cor.tot.fr,measurevar="total",groupvars=c("year"))
+colnames(tot.fr)[3]="mean"
+tot.fr$Category="All species"
+poc.fr<-summarySE(coral.fr, measurevar="Pocillopora",groupvars=c("year"))
+colnames(poc.fr)[3]="mean"
+poc.fr$Category="Pocillopora"
+acr.fr<-summarySE(coral.fr, measurevar="Acropora",groupvars=c("year"))
+colnames(acr.fr)[3]="mean"
+acr.fr$Category="Acropora"
+por.fr<-summarySE(coral.fr, measurevar="Porites",groupvars=c("year"))
+colnames(por.fr)[3]="mean"
+por.fr$Category="Porites"
+mon.fr<-summarySE(coral.fr, measurevar="Montipora",groupvars=c("year"))
+colnames(mon.fr)[3]="mean"
+mon.fr$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.fr,poc.fr,acr.fr,por.fr,mon.fr)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+#colV=met.frewer("Hokusai1", n = 5)
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=pmax(0, mean * 100 - se * 100),ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0.002, 0.002))+
+  scale_y_continuous(limits=c(0,100),expand = c(0.002, 0.002))+
+  labs(y="% cover",x="",title="Fringing reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position=c(0.2,0.75),legend.direction="vertical",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white"),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5),panel.border=element_rect(size=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Fringing_reef_dynamics_over_time_allsites.pdf",width=5,height=4)
+```
+
+#4. Pocilloporas as pioneers
+```{r}
+cut_resilience=sub.pe.cor[sub.pe.cor$Year>= 2010 & sub.pe.cor$Year<= 2019,]
+cut_resilience=cut_resilience%>%dplyr::select(-Substrate2,-observations)
+
+cut_resilience_all=cut_resilience %>%
+  group_by(Campaign,Year,Season,Date,Observer,Marine.Area,Habitat,Transect,Coast) %>%
+  dplyr::summarise(proportion = sum(proportion, na.rm = TRUE))
+
+#Add all species to cover
+cut_resilience_all$Substrate="All"
+cut_resilience_all=cut_resilience_all%>%relocate(Substrate)
+cut_resilience=cut_resilience%>%relocate(Substrate)
+cut_resilience=rbind(cut_resilience,cut_resilience_all)
+
+cut_resilience=cut_resilience[cut_resilience$Substrate %in% c("All","Acropora","Pocillopora","Montipora","Porites"),]
+cut_resilience$Substrate=factor(cut_resilience$Substrate,levels=c("All","Pocillopora","Acropora","Montipora","Porites"))
+
+ggplot(cut_resilience,aes(x=Year,y=proportion*100,color=Substrate))+
+  geom_point()+
+  theme_bw()+
+  geom_smooth(method="lm")
+
+
+hist(cut_resilience$proportion)
+mod=glmmTMB(proportion~Substrate*Year+(1|Marine.Area),data=cut_resilience,family=beta_family())
+summary(mod)
+
+check_model(mod) #homogeneity of variance?
+r2(mod)
+
+Anova(mod)
+plot_model(mod,type="pred",terms=c("Year [all]","Substrate [all]"))
+
+
+
+for (site in unique(cut_resilience$Marine.Area)){
+  df=cut_resilience[cut_resilience$Marine.Area==site,]
+  
+  mod2=glmmTMB(proportion~Substrate*Year+(1|Transect),data=df,family=beta_family())
+  assign(paste("mod_",site),mod2)
+  print(plot_model(mod2,type="pred",terms=c("Year [all]","Substrate [all]"))+labs(title=site))
+}
+```
+
+##4.1. Correlation between Pocillopora and total cover : Pocillopora is the driver to the recovery of the coral cover
+```{r}
+cover_all_pe=sub.pe.cor %>%
+  group_by(Campaign,Year,Season,Date,Observer,Marine.Area,Habitat,Transect,Coast) %>%
+  dplyr::summarise(total_cover = sum(proportion, na.rm = TRUE))
+
+data_w_total_cover=merge(sub.pe.cor,cover_all_pe,by=c("Campaign","Year","Season","Date","Observer","Marine.Area","Habitat","Transect","Coast"),all.x=T)
+
+ggplot(data_w_total_cover[data_w_total_cover$Substrate %in% c("Acropora","Pocillopora","Montipora","Porites"),],aes(x=proportion,y=total_cover,color=Substrate))+
+  geom_point()+
+  geom_smooth(method="lm")+
+  facet_wrap(~Substrate,scale="free_x")
+
+
+ggplot(data_w_total_cover[data_w_total_cover$Substrate %in% c("Acropora","Pocillopora","Montipora","Porites") & data_w_total_cover$Year>2010 & data_w_total_cover$Year<2019 ,],aes(x=proportion,y=total_cover,color=Substrate))+
+  geom_point()+
+  geom_smooth(method="lm")+
+  facet_wrap(~Substrate,scale="free_x")
+
+
+
+```
+
+
+
+### a. Correlation between genera and total cover
+```{r}
+sub.pe.cor$Substrate_cut=sub.pe.cor$Substrate
+sub.pe.cor$Substrate_cut[!sub.pe.cor$Substrate %in%c("Pocillopora","Acropora","Montipora","Porites")]="Others" #rename all other generas as "Others"
+
+data_correlation=melt(sub.pe.cor, id=c("Year","Marine.Area","Transect","Substrate_cut"), measure.vars="proportion", na.rm=FALSE)
+data_correlation=cast(data_correlation,Year+Marine.Area+Transect ~ Substrate_cut,sum,add.missing = F)
+
+matrix_correlation=merge(data_correlation,cover_all_pe[,c("Year","Marine.Area","Transect","total_cover")],by=c("Year","Marine.Area","Transect"),all.x=T)
+correlation_results=cor(data_correlation[, c("Pocillopora", "Acropora", "Montipora", "Porites")], 
+                   data_correlation$total_cover, use = "complete.obs",method="spearman")
+
+```
+
+### b. Evolution of relative abundance of genera to total cover
+```{r Relative abundance all sites pooled}
+data_model=matrix_correlation%>%filter(Year >= 2010 & Year <= 2019)
+data_proportion=data_model
+
+palette=colV
+
+# Calculer la proportion de chaque genre par rapport à total_cover
+data_proportion=data_model %>%
+  mutate(
+    Acropora_prop = Acropora / total_cover,
+    Montipora_prop = Montipora / total_cover,
+    Porites_prop = Porites / total_cover,
+    Pocillopora_prop = Pocillopora / total_cover,
+    Others_prop = Others / total_cover
+  ) %>%
+  select(Year, Marine.Area, Transect, starts_with("Acropora_prop"), 
+         starts_with("Montipora_prop"), starts_with("Porites_prop"), 
+         starts_with("Pocillopora_prop"), starts_with("Others_prop")) %>%
+  pivot_longer(cols = starts_with("Acropora_prop") | starts_with("Montipora_prop") | 
+                      starts_with("Porites_prop") | starts_with("Pocillopora_prop") | 
+                      starts_with("Others_prop"), 
+               names_to = "Genre", values_to = "Proportion") %>%
+  mutate(Genre = gsub("_prop", "", Genre))  # Nettoyer les noms de colonnes
+
+###Idem mais par année, tout site confondu
+# Étape 1 : Calculer le total de chaque genre par année (somme sur toutes les zones)
+data_total_year=data_model %>%
+  group_by(Year) %>%
+  dplyr::summarise(
+    total_Acropora = sum(Acropora, na.rm = TRUE),
+    total_Montipora = sum(Montipora, na.rm = TRUE),
+    total_Porites = sum(Porites, na.rm = TRUE),
+    total_Pocillopora = sum(Pocillopora, na.rm = TRUE),
+    total_Others = sum(Others, na.rm = TRUE),
+    total_cover = total_Acropora+total_Montipora+total_Porites+total_Pocillopora+total_Others
+  ) %>%
+  ungroup()
+
+# Étape 2 : Calculer la proportion relative de chaque genre par rapport au total global (total_cover)
+data_relative=data_total_year %>%
+  mutate(
+    Acropora_prop = total_Acropora / total_cover,
+    Montipora_prop = total_Montipora / total_cover,
+    Porites_prop = total_Porites / total_cover,
+    Pocillopora_prop = total_Pocillopora / total_cover,
+    Others_prop = total_Others / total_cover
+  ) %>%
+  select(Year, starts_with("Acropora_prop"), starts_with("Montipora_prop"), 
+         starts_with("Porites_prop"), starts_with("Pocillopora_prop"), 
+         starts_with("Others_prop")) %>%
+  pivot_longer(cols = -Year, names_to = "Genre", values_to = "Proportion") %>%
+  mutate(Genre = gsub("_prop", "", Genre))  # Nettoyer les noms de colonnes
+
+data_relative$Year=as.factor(data_relative$Year)
+data_relative$Genre=factor(data_relative$Genre,levels=c("Acropora","Montipora","Pocillopora","Porites","Others"))
+
+ggplot(data_relative, aes(x = Year, y = Proportion*100, fill = Genre)) +
+        geom_bar(stat = "identity",alpha=0.8,show.legend=T)+
+        labs(
+          x ="",
+          y = "Relative abundance (%)"
+        ) +
+        theme_bw() +
+        scale_y_continuous(expand=c(0.002,0.002))+
+        theme(panel.border = element_rect(size = 1),legend.direction="horizontal",legend.position="bottom",plot.title=element_text(face="bold"),panel.grid.major = element_blank(), panel.grid.minor = element_blank())+theme(plot.margin = margin(10,10,10,10),axis.text.x = element_text(size=10),legend.title=element_text(size=10))+
+    scale_fill_manual(name="Genera",values=palette)+
+     scale_color_manual(name="Genera",values=palette)+
+  theme(legend.text = element_text(size = 10,margin = margin(t = 0, unit = "lines")),legend.background=element_blank(),legend.key.size = unit(0.3, "cm"),legend.spacing.y = unit(6, "pt"),legend.margin = margin(0, 0, 0, 0))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Evolution_relative_abundance_genera_over_years.pdf",width=6,height=4)
+
+
+
+```
+
+```{r Relative abundance by coast}
+# Ajouter la colonne "Coast" en fonction des zones marines
+data_model <- data_model %>%
+  mutate(Coast = case_when(
+    Marine.Area %in% c("Tiahura", "Entre 2 baies", "Pihaena", "Aroa") ~ "North",
+    Marine.Area %in% c("Gendron", "Tetaiuo", "Taotaha", "Haapiti") ~ "West",
+    Marine.Area %in% c("Motu Ahi", "Temae", "Maatea", "Afareaitu") ~ "East",
+    TRUE ~ NA_character_
+  ))
+
+# Étape 1 : Calculer le total de chaque genre par année et par côte
+data_total_coast <- data_model %>%
+  group_by(Year, Coast) %>%
+  dplyr::summarise(
+    total_Acropora = sum(Acropora, na.rm = TRUE),
+    total_Montipora = sum(Montipora, na.rm = TRUE),
+    total_Porites = sum(Porites, na.rm = TRUE),
+    total_Pocillopora = sum(Pocillopora, na.rm = TRUE),
+    total_Others = sum(Others, na.rm = TRUE),
+    total_cover = total_Acropora + total_Montipora + total_Porites + total_Pocillopora + total_Others
+  ) %>%
+  ungroup()
+
+# Étape 2 : Calculer la proportion relative de chaque genre par rapport au total global
+data_relative_coast <- data_total_coast %>%
+  mutate(
+    Acropora_prop = total_Acropora / total_cover,
+    Montipora_prop = total_Montipora / total_cover,
+    Porites_prop = total_Porites / total_cover,
+    Pocillopora_prop = total_Pocillopora / total_cover,
+    Others_prop = total_Others / total_cover
+  ) %>%
+  select(Year, Coast, starts_with("Acropora_prop"), starts_with("Montipora_prop"), 
+         starts_with("Porites_prop"), starts_with("Pocillopora_prop"), starts_with("Others_prop")) %>%
+  pivot_longer(cols = starts_with("Acropora_prop") | starts_with("Montipora_prop") | 
+                      starts_with("Porites_prop") | starts_with("Pocillopora_prop") | 
+                      starts_with("Others_prop"), 
+               names_to = "Genre", values_to = "Proportion") %>%
+  mutate(Genre = gsub("_prop", "", Genre))  # Nettoyer les noms de colonnes
+
+# Convertir Year en facteur
+data_relative_coast$Year <- as.factor(data_relative_coast$Year)
+data_relative_coast$Genre <- factor(data_relative_coast$Genre, levels = c("Acropora", "Montipora", "Pocillopora", "Porites", "Others"))
+data_relative_coast$Coast=factor(data_relative_coast$Coast,levels=c("West","North","East"))
+
+
+ggplot(data_relative_coast, aes(x = Year, y = Proportion * 100, fill = Genre)) +
+  geom_bar(stat = "identity", alpha = 0.8, show.legend = TRUE) +
+  facet_wrap(~ Coast, ncol = 3) +  # Séparer par côte
+  labs(
+    x = "",
+    y = "Relative abundance (%)",
+    fill = "Genera"
+  ) +
+  theme_bw() +
+  scale_y_continuous(expand = c(0.002, 0.002)) +
+  theme(panel.border = element_rect(size = 1),
+        legend.direction = "horizontal", 
+        legend.position = "bottom",
+        plot.title = element_text(face = "bold"),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        plot.margin = margin(10, 10, 10, 10),
+        axis.text.x = element_text(size = 10),
+        legend.title = element_text(size = 10)) +
+  scale_fill_manual(name = "Genera", values = palette)
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Evolution_relative_abundance_genera_over_years_by_coast.pdf",width=15,height=4)
+
+
+
+```
+
+#### Linear models
+```{r}
+data_model=matrix_correlation%>%filter(Year >= 2010 & Year <= 2019)
+
+model=lmer(total_cover ~ Pocillopora + Acropora + Montipora + Porites+(1|Marine.Area/Transect), data = data_model)
+ranova(model) #Marine.Area significant ; transect within Marine Area not
+model=lmer(total_cover ~ Pocillopora + Acropora + Montipora + Porites+(1|Marine.Area), data = data_model,na.action=na.fail)
+summary(model)
+anova(model)
+
+#All generas are explaining coral cover recovery -> best model with the 4 generas
+best_model=dredge(model,rank="AIC")
+best_model
+
+data_model_long=data_w_total_cover[data_w_total_cover$Substrate %in% c("Acropora","Pocillopora","Montipora","Porites") & data_w_total_cover$Year>2010 & data_w_total_cover$Year<2019 ,]
+data_model_long$Substrate=factor(data_model_long$Substrate,levels=c("Pocillopora","Acropora","Montipora","Porites"))
+
+#Test modele complet par interaction : probleme c'est que pas même range de valeurs entre les genres...
+mod_full=lmer(total_cover ~ proportion*Substrate+(1|Marine.Area), data = data_model_long,na.action=na.fail)
+mod_full_beta=glmmTMB(total_cover ~ proportion*Substrate+(1|Marine.Area), data = data_model_long,family=beta_family())
+
+pred_full=plot_model(mod_full,type="pred",terms=c("proportion[all]","Substrate[all]"))[["data"]]
+pred_full_beta=plot_model(mod_full_beta,type="pred",terms=c("proportion[all]","Substrate[all]"))[["data"]]
+
+ggplot()+
+  geom_point(data=data_model_long,aes(x=proportion*100,y=total_cover*100,color=Substrate),size=1,alpha=0.4)+
+  geom_line(data=pred_full,aes(x=x*100,y=predicted*100,color=group))+
+  geom_ribbon(data=pred_full,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100,fill=group),alpha=0.3)+
+  theme_classic()+
+  labs(x="% genera",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+ggplot()+
+  geom_point(data=data_model_long,aes(x=proportion*100,y=total_cover*100,color=Substrate),size=1,alpha=0.4)+
+  geom_line(data=pred_full_beta,aes(x=x*100,y=predicted*100,color=group))+
+  geom_ribbon(data=pred_full_beta,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100,fill=group),alpha=0.3)+
+  theme_classic()+
+  labs(x="% genera",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+
+
+#Selection de modeles pour voir quel genre est le meilleur predicteur
+model_poci=lmer(total_cover ~ Pocillopora+(1|Marine.Area), data = data_model)
+check_model(model_poci) #OK
+summary(model_poci)
+model_acro=lmer(total_cover ~ Acropora+(1|Marine.Area), data = data_model)
+check_model(model_acro)
+summary(model_acro)
+model_mont=lmer(total_cover ~ Montipora+(1|Marine.Area), data = data_model)
+check_model(model_mont)
+summary(model_mont)
+model_pori=lmer(total_cover ~ Porites+(1|Marine.Area), data = data_model)
+check_model(model_pori)
+summary(model_pori)
+
+# Comparaison des modèles avec AIC et R²
+models=list(Pocillopora = model_poci, Acropora = model_acro, Montipora = model_mont, Porites = model_pori)
+model_comparison=data.frame(
+  Genre = names(models),
+  AIC = sapply(models, AIC),
+  R2.conditional = sapply(models, function(m) r2(m)$R2_conditional),
+  R2.marginal = sapply(models, function(m) r2(m)$R2_marginal)
+)
+```
+
+```{r Plot regressions for each genera}
+predictions_pocillo=plot_model(model_poci,type="pred",terms=c("Pocillopora [all]"))[["data"]]
+predictions_acro=plot_model(model_acro,type="pred",terms=c("Acropora [all]"))[["data"]]
+predictions_montip=plot_model(model_mont,type="pred",terms=c("Montipora [all]"))[["data"]]
+predictions_porites=plot_model(model_pori,type="pred",terms=c("Porites [all]"))[["data"]]
+
+size_text=3
+position_text=3
+
+#Plot for pocilloporas regression
+r2_values=r2(model_poci)
+r2_marginal=round(r2_values$R2_marginal, 3)   #Variance expliquée par les effets fixes
+r2_conditional=round(r2_values$R2_conditional, 3)  #Variance expliquée par l'ensemble du modèle
+aic_value=round(AIC(model_poci), 2)  #AIC
+
+coef_model=fixef(model_poci)
+intercept=round(coef_model[1], 2)
+slope=round(coef_model[2], 2)
+
+plot_pocillo=ggplot()+
+  geom_point(data=data_model,aes(x=Pocillopora*100,y=total_cover*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=predictions_pocillo,aes(x=x*100,y=predicted*100),color=palette[3])+
+  geom_ribbon(data=predictions_pocillo,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))+
+  annotate("text", x=3, y = 105, label = paste0("y = ", intercept, " + ", slope, "x"),
+           hjust = 0, size=size_text, fontface = "bold") +
+  annotate("text", x=3, y = 98, label = paste0("R²marg = ", r2_marginal),
+           hjust = 0, size=size_text) +
+  annotate("text", x=3, y = 91, label = paste0("R²cond = ", r2_conditional),
+           hjust = 0, size=size_text) +
+  annotate("text", x=3, y = 84, label = paste0("AIC = ", aic_value),
+           hjust = 0, size=size_text)
+
+
+#Plot for Acroporas regression
+r2_values=r2(model_acro)
+r2_marginal=round(r2_values$R2_marginal, 3)   #Variance expliquée par les effets fixes
+r2_conditional=round(r2_values$R2_conditional, 3)  #Variance expliquée par l'ensemble du modèle
+aic_value=round(AIC(model_acro), 2)  #AIC
+
+coef_model=fixef(model_acro)
+intercept=round(coef_model[1], 2)
+slope=round(coef_model[2], 2)
+
+plot_acro=ggplot()+
+  geom_point(data=data_model,aes(x=Acropora*100,y=total_cover*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=predictions_acro,aes(x=x*100,y=predicted*100),color=palette[1])+
+  geom_ribbon(data=predictions_acro,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Acropora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,28))+
+  annotate("text", x=1, y = 105, label = paste0("y = ", intercept, " + ", slope, "x"),
+           hjust = 0, size=size_text, fontface = "bold") +
+  annotate("text", x=1, y = 98, label = paste0("R²marg = ", r2_marginal),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 91, label = paste0("R²cond = ", r2_conditional),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 84, label = paste0("AIC = ", aic_value),
+           hjust = 0, size=size_text)
+  
+
+#Plot for Montiporas regression
+r2_values=r2(model_mont)
+r2_marginal=round(r2_values$R2_marginal, 3)   #Variance expliquée par les effets fixes
+r2_conditional=round(r2_values$R2_conditional, 3)  #Variance expliquée par l'ensemble du modèle
+aic_value=round(AIC(model_mont), 2)  #AIC
+
+coef_model=fixef(model_mont)
+intercept=round(coef_model[1], 2)
+slope=round(coef_model[2], 2)
+
+plot_montip=ggplot()+
+  geom_point(data=data_model,aes(x=Montipora*100,y=total_cover*100),color=palette[2],size=1,alpha=0.4)+
+  geom_line(data=predictions_montip,aes(x=x*100,y=predicted*100),color=palette[2])+
+  geom_ribbon(data=predictions_montip,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[2],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Montipora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,28))+
+  annotate("text", x=1, y = 105, label = paste0("y = ", intercept, " + ", slope, "x"),
+           hjust = 0, size=size_text, fontface = "bold") +
+  annotate("text", x=1, y = 98, label = paste0("R²marg = ", r2_marginal),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 91, label = paste0("R²cond = ", r2_conditional),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 84, label = paste0("AIC = ", aic_value),
+           hjust = 0, size=size_text)
+  
+
+#Plot for Porites regression
+r2_values=r2(model_pori)
+r2_marginal=round(r2_values$R2_marginal, 3)   #Variance expliquée par les effets fixes
+r2_conditional=round(r2_values$R2_conditional, 3)  #Variance expliquée par l'ensemble du modèle
+aic_value=round(AIC(model_pori), 2)  #AIC
+
+coef_model=fixef(model_pori)
+intercept=round(coef_model[1], 2)
+slope=round(coef_model[2], 2)
+
+plot_porites=ggplot()+
+  geom_point(data=data_model,aes(x=Porites*100,y=total_cover*100),color=palette[4],size=1,alpha=0.4)+
+  geom_line(data=predictions_porites,aes(x=x*100,y=predicted*100),color=palette[4])+
+  geom_ribbon(data=predictions_porites,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[4],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Porites",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,28))+
+  annotate("text", x=1, y = 105, label = paste0("y = ", intercept, " + ", slope, "x"),
+           hjust = 0, size=size_text, fontface = "bold") +
+  annotate("text", x=1, y = 98, label = paste0("R²marg = ", r2_marginal),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 91, label = paste0("R²cond = ", r2_conditional),
+           hjust = 0, size=size_text) +
+  annotate("text", x=1, y = 84, label = paste0("AIC = ", aic_value),
+           hjust = 0, size=size_text)
+  
+  
+plot_list=list(plot_pocillo, plot_acro,plot_montip,plot_porites)
+
+ggarrange(plotlist=plot_list,ncol=2,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_by genera_cover genera vs total cover.pdf",width=6,height=5)
+```
+
+
+
+#### Michaelis-Mentel model (asymptotic)
+```{r Asymptotic without random effects}
+library(nlme)   # Pour les modèles non linéaires
+
+# Modèle Michaelis-Menten
+mm_model=nls(total_cover ~ a * Pocillopora / (b + Pocillopora), 
+                data = data_model, 
+                start = list(a = max(data_model$total_cover), b = median(data_model$Pocillopora)),
+                control = nls.control(maxiter = 100))
+
+
+# Paramètres du modèle Michaelis-Menten
+params_mm=coef(mm_model)
+plateau_mm=params_mm["a"]  # Valeur du plateau
+pente_mm=params_mm["a"] / params_mm["b"]  # Pente initiale
+
+#predictions_pocillo=plot_model(mm_model,type="pred",terms=c("Pocillopora [all]"))[["data"]]
+ggplot()+
+  geom_point(data=data_model,aes(x=Pocillopora*100,y=total_cover*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=predictions_pocillo,aes(x=x*100,y=predicted*100),color=palette[3])+
+  geom_ribbon(data=predictions_pocillo,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+
+predictions_pocillo=predict_nls(mm_model,newdata=new_data,interval="confidence",level=0.95)
+predictions_pocillo=cbind(new_data,predictions_pocillo)
+
+ggplot()+
+  geom_point(data=data_model,aes(x=Pocillopora*100,y=total_cover*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=predictions_pocillo,aes(x=Pocillopora*100,y=Estimate*100),color=palette[3])+
+  geom_ribbon(data=predictions_pocillo,aes(x=Pocillopora*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+r2(mm_model)
+
+
+mm_model=nls(total_cover ~c+ (a * Acropora)/ (b + Acropora), 
+                data = data_model, 
+                start = list(a = max(data_model$total_cover), b = median(data_model$Acropora) + 0.001, c = quantile(data_model$total_cover, 0.25)),
+                control = nls.control(maxiter = 100))
+
+```
+
+```{r Asymptotic with random effect of Marine.Area : Pocillopora}
+# Modèle Michaelis-Menten avec effet aléatoire sur le plateau (a) par Marine.Area
+mm_model_mixed=nlme(
+  total_cover ~ a * Pocillopora / (b + Pocillopora),  # Formule du modèle
+  data = data_model,
+  fixed = a + b ~ 1,  # Paramètres fixes globaux (a et b)
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur a (plateau) par zone Marine.Area
+  start = list(fixed = c(a = max(data_model$total_cover), b = median(data_model$Pocillopora))), 
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+
+mm_model_mixed=nlme(
+  total_cover ~ c + (a * Pocillopora) / (b +Pocillopora),
+  data = data_model,
+  fixed = a + b + c ~ 1,  # Paramètres fixes globaux
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur l'intercept c
+  start = list(fixed = c(a = max(data_model$total_cover), 
+                         b = median(data_model$Pocillopora),
+                         c = min(data_model$total_cover))),
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+AIC(mm_model_mixed,model_poci)
+
+summ=summary(mm_model_mixed)
+summ$tTable
+
+r2(mm_model_mixed) #NA returned, normal because
+
+# Extraire les paramètres fixes
+params_fixed=fixef(mm_model_mixed)
+
+# Plateau global
+plateau_mm_mixed=params_fixed["a"]
+plateau_mm_mixed
+
+# Pente initiale (dérivée au début)
+pente_mm_mixed=params_fixed["a"] / params_fixed["b"]
+pente_mm_mixed
+
+# Calcul de la pente relative (ajustée pour l'intercept)
+pente_relative=params_fixed["a"] / (params_fixed["b"] * params_fixed["c"])
+pente_relative
+
+# Séquence de valeurs pour Pocillopora
+#pocillo_seq=seq(min(data_model$Pocillopora), max(data_model$Pocillopora), length.out = 100)
+pocillo_seq=unique(data_model$Pocillopora)
+# Nouveau dataframe pour les prédictions
+new_data=data.frame(Pocillopora = pocillo_seq)
+
+library(nlraa)
+# Calcul des prédictions et des intervalles de confiance
+pred_pocillo=predict_nlme(mm_model_mixed, newdata = new_data, interval = "conf")
+pred_pocillo=cbind(new_data,pred_pocillo)
+
+
+# Visualisation des résultats
+plot_pocillo_mm=ggplot()+
+  geom_point(data=data_model,aes(x=Pocillopora*100,y=total_cover*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=pred_pocillo,aes(x=Pocillopora*100,y=Estimate*100),color=palette[3])+
+  geom_ribbon(data=pred_pocillo,aes(x=Pocillopora*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+```
+
+```{r Asymptotic with random effect of Marine.Area : Acropora}
+# Modèle Michaelis-Menten avec effet aléatoire sur le plateau (a) par Marine.Area -> intercept = 0
+mm_model_mixed_acro=nlme(
+  total_cover ~ (a * Acropora) / (b + Acropora),  # Formule du modèle
+  data = data_model,
+  fixed = a + b ~ 1,  # Paramètres fixes globaux (a et b)
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur a (plateau) par zone Marine.Area
+  start = list(fixed = c(a = max(data_model$total_cover), b = median(data_model$Acropora))), 
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+#Avec intercept different de 0
+
+mm_model_mixed_acro=nlme(
+  total_cover ~ c + (a * Acropora) / (b +Acropora),
+  data = data_model,
+  fixed = a + b + c ~ 1,  # Paramètres fixes globaux
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur l'intercept c
+  start = list(fixed = c(a = max(data_model$total_cover), 
+                         b=median(data_model$Acropora) + 0.001,
+                         c = min(data_model$total_cover))),
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+
+summ=summary(mm_model_mixed_acro)
+summ$tTable
+
+AIC(model_acro,mm_model_mixed_acro) #modèle asymptotique meilleur
+
+r2(mm_model_mixed_acro) #NA returned, normal because
+
+# Extraire les paramètres fixes
+params_fixed=fixef(mm_model_mixed_acro)
+
+# Plateau global
+plateau_mm_mixed=params_fixed["a"]
+plateau_mm_mixed
+
+# Pente initiale (dérivée au début)
+pente_mm_mixed=params_fixed["a"] / params_fixed["b"]
+pente_mm_mixed
+
+# Calcul de la pente relative (ajustée pour l'intercept)
+pente_relative=params_fixed["a"] / (params_fixed["b"] * params_fixed["c"])
+pente_relative
+
+# Séquence de valeurs pour Acropora
+acro_seq=seq(min(data_model$Acropora), max(data_model$Acropora), length.out = 100)
+acro_seq =unique(data_model$Acropora)
+
+# Nouveau dataframe pour les prédictions
+new_data=data.frame(Acropora = acro_seq)
+
+#library(nlraa)
+# Calcul des prédictions et des intervalles de confiance
+pred_acro=predict_nlme(mm_model_mixed_acro, newdata = new_data, interval = "conf")
+pred_acro=cbind(new_data,pred_acro)
+
+
+# Visualisation des résultats
+plot_acro_mm=ggplot()+
+  geom_point(data=data_model,aes(x=Acropora*100,y=total_cover*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=pred_acro,aes(x=Acropora*100,y=Estimate*100),color=palette[1])+
+  geom_ribbon(data=pred_acro,aes(x=Acropora*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Acropora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,22))
+```
+
+```{r Asymptotic with random effect of Marine.Area : Montipora}
+# Modèle Michaelis-Menten avec effet aléatoire sur le plateau (a) par Marine.Area
+mm_model_mixed_montip=nlme(
+  total_cover ~ (a * Montipora) / (b + Montipora),  # Formule du modèle
+  data = data_model,
+  fixed = a + b ~ 1,  # Paramètres fixes globaux (a et b)
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur a (plateau) par zone Marine.Area
+  start = list(fixed = c(a = max(data_model$total_cover), b = median(data_model$Montipora))), 
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+mm_model_mixed_montip=nlme(
+  total_cover ~ c + (a * Montipora) / (b +Montipora),
+  data = data_model,
+  fixed = a + b + c ~ 1,  # Paramètres fixes globaux
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur l'intercept c
+  start = list(fixed = c(a = max(data_model$total_cover), 
+                         b = median(data_model$Montipora),
+                         c = min(data_model$total_cover))),
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+AIC(mm_model_mixed_montip,model_mont)
+
+summ=summary(mm_model_mixed_montip)
+summ$tTable
+
+r2(mm_model_mixed_montip) #NA returned, normal because
+
+# Extraire les paramètres fixes
+params_fixed=fixef(mm_model_mixed_montip)
+
+# Plateau global
+plateau_mm_mixed=params_fixed["a"]
+
+# Pente initiale (dérivée au début)
+pente_mm_mixed=params_fixed["a"] / params_fixed["b"]
+pente_mm_mixed
+
+# Calcul de la pente relative (ajustée pour l'intercept)
+pente_relative=params_fixed["a"] / (params_fixed["b"] * params_fixed["c"])
+pente_relative
+
+# Séquence de valeurs pour Montipora
+#montip_seq=seq(min(data_model$Montipora), max(data_model$Montipora), length.out = 100)
+montip_seq=unique(data_model$Montipora)
+# Nouveau dataframe pour les prédictions
+new_data=data.frame(Montipora = montip_seq)
+
+#library(nlraa)
+# Calcul des prédictions et des intervalles de confiance
+pred_montip=predict_nlme(mm_model_mixed_montip, newdata = new_data, interval = "conf")
+pred_montip=cbind(new_data,pred_montip)
+
+
+# Visualisation des résultats
+plot_montip_mm=ggplot()+
+  geom_point(data=data_model,aes(x=Montipora*100,y=total_cover*100),color=palette[2],size=1,alpha=0.4)+
+  geom_line(data=pred_montip,aes(x=Montipora*100,y=Estimate*100),color=palette[2])+
+  geom_ribbon(data=pred_montip,aes(x=Montipora*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[2],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Montipora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,22))
+```
+
+
+```{r Asymptotic with random effect of Marine.Area : Porites}
+# Modèle Michaelis-Menten avec effet aléatoire sur le plateau (a) par Marine.Area
+mm_model_mixed_porites=nlme(
+  total_cover ~ (a * Porites) / (b + Porites),  # Formule du modèle
+  data = data_model,
+  fixed = a + b ~ 1,  # Paramètres fixes globaux (a et b)
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur a (plateau) par zone Marine.Area
+  start = list(fixed = c(a = max(data_model$total_cover), b = median(data_model$Porites))), 
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+mm_model_mixed_porites=nlme(
+  total_cover ~ c + (a * Porites) / (b +Porites),
+  data = data_model,
+  fixed = a + b + c ~ 1,  # Paramètres fixes globaux
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur l'intercept c
+  start = list(fixed = c(a = max(data_model$total_cover), 
+                         b = median(data_model$Porites),
+                         c = min(data_model$total_cover))),
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+
+
+summ=summary(mm_model_mixed_porites)
+summ$tTable
+
+r2(mm_model_mixed_montip) #NA returned, normal because
+
+# Extraire les paramètres fixes
+params_fixed=fixef(mm_model_mixed_porites)
+
+# Plateau global
+plateau_mm_mixed=params_fixed["a"]
+
+# Pente initiale (dérivée au début)
+pente_mm_mixed=params_fixed["a"] / params_fixed["b"]
+pente_mm_mixed
+
+# Calcul de la pente relative (ajustée pour l'intercept)
+pente_relative=params_fixed["a"] / (params_fixed["b"] * params_fixed["c"])
+pente_relative
+
+# Séquence de valeurs pour Porites
+porites_seq=seq(min(data_model$Porites), max(data_model$Porites), length.out = 40)
+#porites_seq=unique(data_model$Porites)
+# Nouveau dataframe pour les prédictions
+new_data=data.frame(Porites = porites_seq)
+
+#library(nlraa)
+# Calcul des prédictions et des intervalles de confiance
+pred_porites=predict_nlme(mm_model_mixed_porites, newdata = new_data, interval = "conf")
+pred_porites=cbind(new_data,pred_porites)
+#pred_porites$Q2.5[pred_porites$Q2.5<0]=0
+
+
+# Visualisation des résultats
+plot_porites_mm=ggplot()+
+  geom_point(data=data_model,aes(x=Porites*100,y=total_cover*100),color=palette[4],size=1,alpha=0.4)+
+  geom_line(data=pred_porites,aes(x=Porites*100,y=Estimate*100),color=palette[4])+
+  geom_ribbon(data=pred_porites,aes(x=Porites*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[4],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Porites",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,22))
+plot_porites_mm
+AIC(mm_model_mixed_porites,model_pori) #---> linear model is best!!
+
+summ=summary(mm_model_mixed_porites)
+summ$tTable
+```
+
+```{r}
+plot_list=list(plot_pocillo_mm,plot_acro_mm,plot_montip_mm,plot_porites_mm)
+ggarrange(plotlist=plot_list,ncol=2,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_by genera_cover genera vs total cover_ASYMPTOTIC.pdf",width=6,height=5)
+```
+
+
+
+#### GAM model
+```{r}
+noeuds=3
+gam_pocillo=gam(total_cover~s(Pocillopora,k=noeuds)+s(Marine.Area,bs="re"),data=data_model)#,family=betar)
+gam_acro=gam(total_cover~s(Acropora,k=noeuds)+s(Marine.Area,bs="re"),data=data_model)#,family=betar)
+gam_montip2=gam(total_cover~s(Montipora)+s(Marine.Area,bs="re"),data=data_model)#,family=betar)
+gam_porites=gam(total_cover~s(Porites,k=noeuds)+s(Marine.Area,bs="re"),data=data_model)#,family=betar)
+
+AIC(gam_montip,gam_montip2)
+pred_pocillo=plot_model(gam_pocillo,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+pred_acro=plot_model(gam_acro,type="pred",terms=c("Acropora[all]"))[["data"]]
+pred_montip=plot_model(gam_montip,type="pred",terms=c("Montipora[all]"))[["data"]]
+pred_porites=plot_model(gam_porites,type="pred",terms=c("Porites[all]"))[["data"]]
+
+plot_pocillo_gam=ggplot()+
+  geom_point(data=data_model,aes(x=Pocillopora*100,y=total_cover*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=pred_pocillo,aes(x=x*100,y=predicted*100),color=palette[3])+
+  geom_ribbon(data=pred_pocillo,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+plot_acro_gam=ggplot()+
+  geom_point(data=data_model,aes(x=Acropora*100,y=total_cover*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=pred_acro,aes(x=x*100,y=predicted*100),color=palette[1])+
+  geom_ribbon(data=pred_acro,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Acropora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,32))
+
+plot_montip_gam=ggplot()+
+  geom_point(data=data_model,aes(x=Montipora*100,y=total_cover*100),color=palette[2],size=1,alpha=0.4)+
+  geom_line(data=pred_montip,aes(x=x*100,y=predicted*100),color=palette[2])+
+  geom_ribbon(data=pred_montip,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[2],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Montipora",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,32))
+
+plot_porites_gam=ggplot()+
+  geom_point(data=data_model,aes(x=Porites*100,y=total_cover*100),color=palette[4],size=1,alpha=0.4)+
+  geom_line(data=pred_porites,aes(x=x*100,y=predicted*100),color=palette[4])+
+  geom_ribbon(data=pred_porites,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[4],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Porites",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,32))
+
+summary(gam_pocillo)
+summary(gam_acro)
+summary(gam_montip)
+summary(gam_porites)
+
+
+data_model_long=data_w_total_cover
+data_model_long=data_model_long[data_model_long$Substrate %in% c("Acropora","Montipora","Pocillopora","Porites"),]
+data_model_long$Substrate=factor(data_model_long$Substrate)
+
+#Gam généralisé
+test=gam(total_cover~s(proportion,by=Substrate,k=3)+s(Marine.Area,bs="re"),data=data_model_long,family=betar)
+pred=plot_model(test,type="pred",terms=c("proportion[all]","Substrate[all]"))[["data"]]
+
+ggplot()+
+  geom_point(data=data_model_long,aes(x=proportion*100,y=total_cover*100,color=Substrate),size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=x*100,y=predicted*100,color=group))+
+  geom_ribbon(data=pred,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100,fill=group),alpha=0.3)+
+  theme_classic()+
+  labs(x="% genera",y="% total cover")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+```
+
+```{r}
+plot_list=list(plot_pocillo_gam,plot_acro_gam,plot_montip_gam,plot_porites_gam)
+ggarrange(plotlist=plot_list,ncol=2,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_by genera_cover genera vs total cover_GAM_gaussian.pdf",width=6,height=5)
+```
+
+
+## 4.2. Pocillopora facilitates the recovery of other genera
+### a. % autres genres = f(% Pocillopora) : Is Pocillopora restrincting other generas once they have allowed a certain recovery?
+```{r}
+ggplot(data_model,aes(x=Pocillopora,y=Acropora))+
+  geom_point()+
+  geom_smooth()
+
+ggplot(data_model,aes(x=Pocillopora,y=Montipora))+
+  geom_point()+
+  geom_smooth()
+
+
+ggplot(data_model,aes(x=Pocillopora,y=Porites))+
+  geom_point()+
+  geom_smooth()
+
+
+ggplot(data_model,aes(x=Pocillopora,y=Others))+
+  geom_point()+
+  geom_smooth()
+
+data_model_summed=data_model %>%
+  mutate(Total_others = Acropora + Montipora + Others + Porites)
+
+ggplot(data_model_summed,aes(x=Pocillopora,y=Total_others))+
+  geom_point()
+```
+
+```{r Pocillo on all other genera : choosing the right model}
+
+#Testing GAM models with k from 1 to 10
+for (noeuds in 1:10){
+  gam_pocillo_others=gam(Total_others~s(Pocillopora,k=noeuds)+s(Marine.Area,bs="re",k=3),data=data_model_summed,family=quasibinomial)
+  print(gam.check(gam_pocillo_others))
+  
+  
+  pred_pocillo_others=plot_model(gam_pocillo_others,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+  #pred_pocillo_others$conf.low[pred_pocillo_others$conf.low<0]=0
+  summary(gam_pocillo_others)
+
+
+
+  r2_values=round((gam_pocillo_others$null.deviance-gam_pocillo_others$deviance)/gam_pocillo_others$null.deviance,2)
+  aic_value=round(AIC(gam_pocillo_others), 2)  #AIC
+
+  ggplot()+
+    geom_point(data=data_model_summed,aes(x=Pocillopora*100,y=Total_others*100),color=palette[5],size=1,alpha=0.4)+
+    geom_line(data=pred_pocillo_others,aes(x=x*100,y=predicted*100),color=palette[5])+
+    geom_ribbon(data=pred_pocillo_others,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[5],alpha=0.3)+
+    theme_classic()+
+    labs(x="% Pocillopora",y="% cover all other genera",title=paste0("k = ",noeuds))+
+    scale_y_continuous(limits=c(0,51),expand=c(0,0))+
+    scale_x_continuous(expand=c(0,0),limits=c(0,82))+
+    annotate("text", x=3, y = 49, label = paste0("Deviance explained = ", r2_values),
+             hjust = 0, size=size_text)+
+    annotate("text", x=3, y = 46, label = paste0("AIC = ", aic_value),
+             hjust = 0, size=size_text)
+ggsave(paste0("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_GAM_k=",noeuds,"_quasibinom.pdf"),width=4,height=3)
+}
+
+
+#Choosing to work on k = 3 and k = 4
+#Trying quadratic model = simpler?
+
+#Quelle famille choisir? Bizarre que beta fonctionne avec gam car beaucoup de 0 dans Total_others?
+
+gam_pocillo_others_beta3=gam(Total_others~s(Pocillopora,k=3)+s(Marine.Area,bs="re"),data=data_model_summed,family=quasibinomial)
+gam_pocillo_others_beta4=gam(Total_others~s(Pocillopora,k=4)+s(Marine.Area,bs="re"),data=data_model_summed,family=betar)
+
+
+gam.check(gam_pocillo_others_beta3)
+gam.check(gam_pocillo_others_beta4)
+
+summary(gam_pocillo_others_beta3) #euh on explique 287???? -> passage a un modèle beta quadratique
+
+#### Beta quadratic regression -> good one
+data_model_summed$Total_others2=data_model_summed$Total_others+0.000001 #0 doesn't work for beta regression so add 1e-6 to avoid 0s
+quad_pocillo_others_beta=glmmTMB(Total_others2~poly(Pocillopora,2,raw=TRUE)+(1|Marine.Area/Transect),data=data_model_summed,family=beta_family()) 
+check_model(quad_pocillo_others_beta)
+r2(quad_pocillo_others_beta)
+
+summary(quad_pocillo_others_beta)
+Anova(quad_pocillo_others_beta)
+
+pred_pocillo_others_quad_beta=plot_model(gam_pocillo_others_beta3,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+
+pred_pocillo_others_quad_beta=plot_model(quad_pocillo_others_beta,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+
+#pred_pocillo_others_quad_beta=predict_response(quad_pocillo_others_beta, terms="Pocillopora [all]") #other way to compute population-level predictions
+
+  ggplot()+
+    geom_point(data=data_model_summed,aes(x=Pocillopora*100,y=Total_others*100),color=palette[5],size=1,alpha=0.4)+
+    geom_line(data=pred_pocillo_others_quad_beta,aes(x=x*100,y=predicted*100),color=palette[5])+
+    geom_ribbon(data=pred_pocillo_others_quad_beta,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[5],alpha=0.3)+
+    theme_classic()+
+    labs(x="% Pocillopora",y="% cover all other genera")+
+    scale_y_continuous(limits=c(0,51),expand=c(0,0))+
+    scale_x_continuous(expand=c(0,0),limits=c(0,82))
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_QUAD_beta_good_one.pdf",width=4,height=3)
+
+library(MASS)
+test=glmmPQL(Total_others~poly(Pocillopora, 2, raw = TRUE),random=~1|Marine.Area,data=data_model_summed,family=quasibinomial)
+check_model(test)
+test2=gam(Total_others~poly(Pocillopora, 2, raw = TRUE)+s(Marine.Area,bs="re"),data=data_model_summed,family=quasibinomial)
+test=glmmTMB(Total_others ~ poly(Pocillopora, 2, raw = TRUE) + (1 | Marine.Area), 
+                           data = data_model_summed, 
+                           family = betabinomial(link = "logit"))
+check_model(quad_pocillo_others_beta)
+r2(quad_pocillo_others_beta)
+
+summary(quad_pocillo_others_beta)
+Anova(quad_pocillo_others_beta)
+
+pred_pocillo_others_quad_quasibinom=plot_model(test2,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+
+
+test=gam(Total_others~s(Pocillopora,k=4)+s(Marine.Area,bs="re"),data=data_model_summed,family=quasibinomial)
+
+pred_pocillo_others_quad_quasibinom=plot_model(test2,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+  ggplot()+
+    geom_point(data=data_model_summed,aes(x=Pocillopora*100,y=Total_others*100),color=palette[5],size=1,alpha=0.4)+
+    geom_line(data=pred_pocillo_others_quad_quasibinom,aes(x=x*100,y=predicted*100),color=palette[5])+
+    geom_ribbon(data=pred_pocillo_others_quad_quasibinom,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[5],alpha=0.3)+
+    theme_classic()+
+    labs(x="% Pocillopora",y="% cover all other genera")+
+    scale_y_continuous(limits=c(0,51),expand=c(0,0))+
+    scale_x_continuous(expand=c(0,0),limits=c(0,82))
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_GAM_QUAD_quasibinom.pdf",width=4,height=3)
+
+
+
+#quad_pocillo_others_gaussian=lmer(Total_others~poly(Pocillopora,2,raw=T)+(1|Marine.Area),data=data_model_summed) #problem is that predicted can be negative 
+#check_model(quad_pocillo_others_gaussian)
+#r2(quad_pocillo_others_gaussian)
+
+#AIC(quad_pocillo_others_beta,quad_pocillo_others_gaussian) #beta better
+#pred_pocillo_others_quad_gaussian=plot_model(quad_pocillo_others_gaussian,type="pred",terms=c("Pocillopora[all]"))[["data"]]
+#pred_pocillo_others$conf.low[pred_pocillo_others$conf.low<0]=0
+  #ggplot()+
+    #geom_point(data=data_model_summed,aes(x=Pocillopora*100,y=Total_others*100),color=palette[5],size=1,alpha=0.4)+
+    #geom_line(data=pred_pocillo_others_quad_gaussian,aes(x=x*100,y=predicted*100),color=palette[5])+
+    #geom_ribbon(data=pred_pocillo_others_quad_gaussian,aes(x=x*100,ymin=conf.low*100,ymax=conf.high*100),fill=palette[5],alpha=0.3)+
+    #theme_classic()+
+    #labs(x="% Pocillopora",y="% cover all other genera")+
+    #scale_y_continuous(limits=c(0,51),expand=c(0,0))+
+    #scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+  #ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_QUAD_gaussian.pdf",width=4,height=3)
+
+
+##---> choix du modèle quadratique beta
+mod_pocillo_others=quad_pocillo_others_beta
+```
+
+```{r Slope beta regression}
+# Extraire les coefficients sur l’échelle du lien logit
+coefs=fixef(quad_pocillo_others_beta)$cond
+beta0_logit=coefs[1]
+beta1_logit=coefs[2]
+beta2_logit=coefs[3]
+
+# Trouver la valeur de Pocillopora où la pente s’annule (maximum)
+x_max=-beta1_logit / (2 * beta2_logit) #Maximum atteint pour Pocillopora à :
+
+# Générer une séquence de valeurs de Pocillopora (0 à max)
+pocillo_seq=seq(min(data_model_summed$Pocillopora), max(data_model_summed$Pocillopora), length.out = 100)
+
+# Calculer y* (valeur sur l’échelle du lien logit)
+y_star=beta0_logit + beta1_logit * pocillo_seq + beta2_logit * pocillo_seq^2
+
+# Transformation de y_star sur l’échelle de la réponse
+y_response=exp(y_star) / (1 + exp(y_star))
+
+# Calculer la pente sur l’échelle du lien (logit)
+pente_link=beta1_logit + 2 * beta2_logit * pocillo_seq
+
+# Transformation de la pente sur l’échelle de la réponse
+g_prime=exp(y_star) / (1 + exp(y_star))^2
+pente_response=g_prime * pente_link
+
+
+# Créer un dataframe pour ggplot
+df_pente=data.frame(Pocillopora = pocillo_seq, Pente = pente_response)
+
+# Tracer l'évolution de la pente sur l’échelle de la réponse
+ggplot(df_pente, aes(x = Pocillopora*100, y = Pente)) +
+  geom_line(color = palette[5], size = 1) +
+  geom_vline(xintercept = x_max*100, linetype = "dashed", color = "red",size=1) +  # Indiquer le sommet
+  theme_classic() +
+  labs(x = "% Pocillopora", y = "Slope (dy/dx)") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "darkgrey") +
+  scale_y_continuous(limits=c(-1,1.01),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_QUAD_quasibinom_slope.pdf",width=4,height=3)
+```
+
+```{r Slope pour modèle gaussien}
+#####Pour le modèle gaussien
+# Extraire les coefficients
+
+summ=summary(quad_pocillo_others_gaussian)
+
+coefs=summ$coefficients
+beta0=coefs[1]
+beta1=coefs[2]
+beta2=coefs[3]
+
+y=function(x){beta0+beta1*x+beta2*x*x}
+xmax=optimize(y,interval=range(data_model_summed$Pocillopora),maximum=T)
+xmax
+
+test=y(seq(0,1,by=0.01))
+test=cbind(seq(0,1,by=0.01),test)
+colnames(test)=c("x","y")
+test=as.data.frame(test)
+
+ggplot(test,aes(x=x,y=y))+
+  geom_line()
+
+# Trouver la valeur de Pocillopora où la pente s'annule (point d'inflexion)
+x_max=-beta1 / (2 * beta2)
+
+# Générer une séquence de valeurs de Pocillopora (0 à max)
+pocillo_seq=seq(min(data_model_summed$Pocillopora), max(data_model_summed$Pocillopora), length.out = 100)
+
+# Calculer la pente pour chaque valeur de Pocillopora
+pente_values=beta1 + 2 * beta2 * pocillo_seq
+
+# Créer un dataframe pour ggplot
+df_pente=data.frame(Pocillopora = pocillo_seq, Pente = pente_values)
+
+# Tracer l'évolution de la pente
+ggplot(df_pente, aes(x = Pocillopora, y = Pente)) +
+  geom_line(color = "blue", size = 1.2) +
+  geom_vline(xintercept = x_max, linetype = "dashed", color = "red", size = 1) +  # Indiquer le sommet
+  theme_classic() +
+  labs(x = "% Pocillopora", y = "Pente (dy/dx)",
+       title = "Évolution de la pente du modèle quadratique gaussien en fonction de Pocillopora") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+  theme(text = element_text(size = 14))
+```
+
+
+
+```{r Asymptotic model}
+mm_model_mixed_others=nlme(
+  Total_others ~ c + (a * Pocillopora) / (b +Pocillopora),
+  data = data_model_summed,
+  fixed = a + b + c ~ 1,  # Paramètres fixes globaux
+  random = a ~ 1 | Marine.Area,  # Effet aléatoire sur l'intercept c
+  start = list(fixed = c(a = max(data_model$total_cover), 
+                         b = median(data_model$Porites),
+                         c = min(data_model$total_cover))),
+  control = nlmeControl(maxIter = 100, pnlsMaxIter = 50)
+)
+
+
+
+summ=summary(mm_model_mixed_others)
+summ$tTable
+
+
+# Extraire les paramètres fixes
+params_fixed=fixef(mm_model_mixed_others)
+
+# Plateau global
+plateau_mm_mixed=params_fixed["a"]
+
+# Pente initiale (dérivée au début)
+pente_mm_mixed=params_fixed["a"] / params_fixed["b"]
+pente_mm_mixed
+
+# Calcul de la pente relative (ajustée pour l'intercept)
+pente_relative=params_fixed["a"] / (params_fixed["b"] * params_fixed["c"])
+pente_relative
+
+# Séquence de valeurs pour Porites
+others_seq=seq(min(data_model_summed$Pocillopora), max(data_model_summed$Pocillopora), length.out = 100)
+#porites_seq=unique(data_model$Porites)
+# Nouveau dataframe pour les prédictions
+new_data=data.frame(Pocillopora = others_seq)
+
+#library(nlraa)
+# Calcul des prédictions et des intervalles de confiance
+pred_others=predict_nlme(mm_model_mixed_others, newdata = new_data, interval = "conf")
+pred_others=cbind(new_data,pred_others)
+#pred_porites$Q2.5[pred_porites$Q2.5<0]=0
+
+
+ggplot()+
+  geom_point(data=data_model_summed,aes(x=Pocillopora*100,y=Total_others*100),color=palette[5],size=1,alpha=0.4)+
+  geom_line(data=pred_others,aes(x=Pocillopora*100,y=Estimate*100),color=palette[5])+
+  geom_ribbon(data=pred_others,aes(x=Pocillopora*100,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[5],alpha=0.3)+
+  theme_classic()+
+  labs(x="% Pocillopora",y="% cover all other genera")+
+  scale_y_continuous(limits=c(0,51),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(0,82))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_asymptotic.pdf",width=4,height=3)
+
+
+# Extraire les coefficients du modèle (effets fixes)
+params=fixef(mm_model_mixed_others)
+
+a=params["a"]
+b=params["b"]
+c=params["c"]
+
+(a-c)*b/c
+
+# Générer une séquence de valeurs pour Pocillopora (0 à 100%)
+pocillo_seq=seq(0, max(data_model_summed$Pocillopora), length.out = 100)
+
+# Calculer la pente pour chaque valeur de Pocillopora
+pente_values=(a * b) / (b + pocillo_seq)^2
+
+# Création du dataframe pour ggplot
+df_pente=data.frame(Pocillopora = pocillo_seq, Pente = pente_values)
+
+# Tracer la pente en fonction du % de Pocillopora
+ggplot(df_pente, aes(x = Pocillopora*100, y = Pente)) +
+  geom_line(color = "red", size = 1.2) +
+  theme_classic() +
+  labs(x = "% Pocillopora", y = "Slope (dy/dx)",
+       title = "") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black")+
+  scale_x_continuous(expand=c(0,0))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_pocillo vs other genera_asymptotic_slope.pdf",width=4,height=3)
+```
+
+
+### b. Hypothesis 2 - show delay in species coming back
+```{r Lagged dataframe long and wide format}
+#Regrouper les données par année et zone (moyenne de l'abondance) -> transects sont les mêmes d'années en années donc pas besoin
+#data_yearly=data_model_summed %>%
+  #group_by(Year, Marine.Area) %>%
+  #dplyr::summarise(
+    #Pocillopora = mean(Pocillopora, na.rm = TRUE),
+    #Acropora = mean(Acropora, na.rm = TRUE),
+    #Montipora = mean(Montipora, na.rm = TRUE),
+    #Porites = mean(Porites, na.rm = TRUE),
+    #.groups = "drop"
+  #)
+
+
+data_model_summed=unique(data_model_summed)
+data_wide=data_model_summed %>%
+  select(Year, Marine.Area, Transect,Pocillopora) %>%
+  pivot_wider(names_from = Year, values_from = Pocillopora) 
+
+
+annees=colnames(data_wide)[-c(1,2)]
+annees_num=as.numeric(annees)
+
+data_wide_lagged=data_wide
+#Creer les colonnes en décalage 
+for (lag in 1:5) { #a changer si on veut ajouter + d'années en lag
+  for (annee in annees_num) {
+    annee_col=as.character(annee)
+    lag_col=as.character(annee - lag)
+    
+    if (lag_col %in% annees) {
+      new_col_name=paste0("Lag", lag, "_", annee_col)
+      data_wide_lagged[[new_col_name]]=dplyr::lag(data_wide_lagged[[lag_col]], n = 0)  # Décalage sans modification d'ordre
+    }
+  }
+}
+
+
+# Identifier les colonnes d'années
+annees=colnames(data_wide_lagged)[3:ncol(data_wide_lagged)]
+
+# Transformer en format long
+data_lagged_long=data_wide_lagged %>%
+  pivot_longer(
+    cols = all_of(annees), 
+    names_to = "Annee_Lag", 
+    values_to = "Pocillopora"
+  ) %>%
+  mutate(
+    Lag = ifelse(grepl("Lag", Annee_Lag), as.numeric(sub("Lag(\\d+)_.*", "\\1", Annee_Lag)), 0),
+    Year = as.numeric(gsub("Lag\\d+_", "", Annee_Lag))
+  ) %>%
+  select(Marine.Area, Transect, Year, Lag, Pocillopora) %>%
+  arrange(Marine.Area, Transect,Year, Lag)
+
+
+data_lagged_long=merge(data_lagged_long,data_model_summed%>%select(Year,Marine.Area,Transect,Acropora,Montipora,Porites,Others,Total_others),by=c("Year","Marine.Area","Transect"),all.x=T)
+```
+
+```{r Correlation between %Poc and other generas based on the lag - Pearson}
+variables_a_corr=c("Acropora", "Montipora", "Others", "Porites", "Total_others")
+corr_results=data.frame(Lag = integer(), Variable = character(), Correlation = numeric(), p_value = numeric())
+
+data_final=data_lagged_long
+
+#Calculate correlation between %Pocillopora and % other genera for each lag
+for (lag_value in unique(data_final$Lag)) {
+  subset_data=data_final %>% filter(Lag == lag_value)
+  for (var in variables_a_corr) {
+    if (var %in% names(subset_data)) {
+  
+      pocillo_values=subset_data$Pocillopora
+      var_values=subset_data %>% pull(var)
+      
+      if (sum(!is.na(pocillo_values)) > 2 && sum(!is.na(var_values)) > 2) {
+        cor_test=cor.test(pocillo_values, var_values, use = "complete.obs")
+        corr_results=rbind(corr_results, 
+                              data.frame(Lag = lag_value, Variable = var, 
+                                         Correlation = cor_test$estimate, p_value = cor_test$p.value))
+      }
+    }
+  }
+}
+
+corr_results$Corr_signif=corr_results$p_value
+corr_results$Corr_signif[corr_results$p_value>0.05]=0
+corr_results$Corr_signif[corr_results$p_value<0.05]=1
+
+ggplot(corr_results, aes(x = Lag, y = Correlation, color = Variable)) +
+  geom_line(size = 1) +
+  geom_point(aes(alpha=factor(Corr_signif)),size = 2) +
+  theme_classic() +
+  labs(x = "Lag (years)", y = "Correlation with %Pocillopora") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+  theme(text = element_text(size = 14))+
+  scale_y_continuous(expand=c(0,0),limits=c(-0.2,0.62))+
+  scale_alpha_manual(values=c(0.5,1))
+```
+
+```{r Correlation between %Poc and other generas based on the lag - Spearman}
+variables_a_corr=c("Acropora", "Montipora", "Others", "Porites", "Total_others")
+corr_results=data.frame(Lag = integer(), Variable = character(), Correlation = numeric(), p_value = numeric())
+
+data_final=data_lagged_long
+
+#Calculate correlation between %Pocillopora and % other genera for each lag
+for (lag_value in unique(data_final$Lag)) {
+  subset_data=data_final %>% filter(Lag == lag_value)
+  for (var in variables_a_corr) {
+    if (var %in% names(subset_data)) {
+  
+      pocillo_values=subset_data$Pocillopora
+      var_values=subset_data %>% pull(var)
+      
+      if (sum(!is.na(pocillo_values)) > 2 && sum(!is.na(var_values)) > 2) {
+        cor_test=cor.test(pocillo_values, var_values, use = "complete.obs",method="spearman")
+        corr_results=rbind(corr_results, 
+                              data.frame(Lag = lag_value, Variable = var, 
+                                         Correlation = cor_test$estimate, p_value = cor_test$p.value))
+      }
+    }
+  }
+}
+
+corr_results$Corr_signif=corr_results$p_value
+corr_results$Corr_signif[corr_results$p_value>0.05]=0
+corr_results$Corr_signif[corr_results$p_value<0.05]=1
+
+ggplot(corr_results, aes(x = Lag, y = Correlation, color = Variable)) +
+  geom_line(size = 1) +
+  geom_point(aes(alpha=factor(Corr_signif)),size = 2) +
+  theme_classic() +
+  labs(x = "Lag (years)", y = "Correlation with %Pocillopora") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+  theme(text = element_text(size = 14))+
+  scale_y_continuous(expand=c(0,0),limits=c(-0.2,0.82))+
+  scale_alpha_manual(values=c(0.5,1))
+```
+
+```{r Lagged regression model - Acropora}
+
+# Paramètres d'affichage
+size_text=3
+
+# Liste pour stocker les graphiques
+plots_list=list()
+
+# Boucle pour chaque lag
+for (lag_value in unique(data_final$Lag)) {
+  
+  # Filtrer les données pour le lag actuel
+  subset_data=data_final %>% filter(Lag == lag_value)
+  
+  # Vérifier qu'il y a suffisamment de données
+  if (nrow(subset_data) > 10) {
+    
+    # Ajuster le modèle
+    model=lmer(Acropora ~ Pocillopora + (1|Marine.Area), data = subset_data, REML = FALSE)
+    
+    # Prédictions avec intervalle de confiance
+    predictions_model=plot_model(model, type = "pred", terms = c("Pocillopora [all]"))[["data"]]
+    
+    # Calcul de R² et AIC
+    r2_values=r2(model)
+    r2_marginal=round(r2_values$R2_marginal, 3)   # Variance expliquée par les effets fixes
+    r2_conditional=round(r2_values$R2_conditional, 3)  # Variance expliquée par l'ensemble du modèle
+    aic_value=round(AIC(model), 2)  # AIC
+    
+    # Extraire les coefficients du modèle
+    coef_model=fixef(model)
+    intercept=round(coef_model[1], 2)
+    slope=round(coef_model[2], 2)
+    
+    # Création du graphique
+    plot_lag=ggplot() +
+      geom_point(data = subset_data, aes(x = Pocillopora * 100, y = Acropora * 100), color = palette[1], size = 1, alpha = 0.4) +
+      geom_line(data = predictions_model, aes(x = x * 100, y = predicted * 100), color = palette[1]) +
+      geom_ribbon(data = predictions_model, aes(x = x * 100, ymin = conf.low * 100, ymax = conf.high * 100), fill = palette[1], alpha = 0.3) +
+      theme_classic() +
+      labs(x = "% Pocillopora", y = "% Acropora", title = paste("Lag =", lag_value, "year(s)")) +
+      scale_y_continuous(limits = c(0, 22), expand = c(0, 0)) +
+      scale_x_continuous(expand = c(0, 0), limits = c(0, 82)) +
+      annotate("text", x = 3, y = 21, label = paste0("y = ", intercept, " + ", slope, "x"),
+               hjust = 0, size = size_text, fontface = "bold") +
+      annotate("text", x = 3, y = 19, label = paste0("R²marg = ", r2_marginal),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 17, label = paste0("R²cond = ", r2_conditional),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 15, label = paste0("AIC = ", aic_value),
+               hjust = 0, size = size_text)
+    
+    # Stocker le graphique dans la liste
+    plots_list[[paste0("Lag_", lag_value)]]=plot_lag
+  }
+}
+
+ggarrange(plotlist=plots_list,ncol=3,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Lagged_regression_model_Acropora.pdf",width=8,height=5)
+```
+
+```{r Lagged regression model - Montipora}
+# Paramètres d'affichage
+size_text=3
+
+# Liste pour stocker les graphiques
+plots_list=list()
+
+# Boucle pour chaque lag
+for (lag_value in unique(data_final$Lag)) {
+  
+  # Filtrer les données pour le lag actuel
+  subset_data=data_final %>% filter(Lag == lag_value)
+  
+  # Vérifier qu'il y a suffisamment de données
+  if (nrow(subset_data) > 10) {
+    
+    # Ajuster le modèle
+    model=lmer(Montipora ~ Pocillopora + (1|Marine.Area)+(1|Year), data = subset_data)
+    
+    # Prédictions avec intervalle de confiance
+    predictions_model=plot_model(model, type = "pred", terms = c("Pocillopora [all]"))[["data"]]
+    
+    # Calcul de R² et AIC
+    r2_values=r2(model)
+    r2_marginal=round(r2_values$R2_marginal, 3)   # Variance expliquée par les effets fixes
+    r2_conditional=round(r2_values$R2_conditional, 3)  # Variance expliquée par l'ensemble du modèle
+    aic_value=round(AIC(model), 2)  # AIC
+    
+    # Extraire les coefficients du modèle
+    coef_model=fixef(model)
+    intercept=round(coef_model[1], 2)
+    slope=round(coef_model[2], 2)
+    
+    # Création du graphique
+    plot_lag=ggplot() +
+      geom_point(data = subset_data, aes(x = Pocillopora * 100, y = Montipora * 100), color = palette[2], size = 1, alpha = 0.4) +
+      geom_line(data = predictions_model, aes(x = x * 100, y = predicted * 100), color = palette[2]) +
+      geom_ribbon(data = predictions_model, aes(x = x * 100, ymin = conf.low * 100, ymax = conf.high * 100), fill = palette[2], alpha = 0.3) +
+      theme_classic() +
+      labs(x = "% Pocillopora", y = "% Montipora", title = paste("Lag =", lag_value, "year(s)")) +
+      scale_y_continuous(limits = c(0, 32), expand = c(0, 0)) +
+      scale_x_continuous(expand = c(0, 0), limits = c(0, 82)) +
+      annotate("text", x = 3, y = 31, label = paste0("y = ", intercept, " + ", slope, "x"),
+               hjust = 0, size = size_text, fontface = "bold") +
+      annotate("text", x = 3, y = 29, label = paste0("R²marg = ", r2_marginal),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 27, label = paste0("R²cond = ", r2_conditional),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 25, label = paste0("AIC = ", aic_value),
+               hjust = 0, size = size_text)
+    
+    # Stocker le graphique dans la liste
+    plots_list[[paste0("Lag_", lag_value)]]=plot_lag
+  }
+}
+
+ggarrange(plotlist=plots_list,ncol=3,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Lagged_regression_model_Montipora.pdf",width=8,height=5)
+```
+
+
+```{r Lagged regression model - Total others}
+# Paramètres d'affichage
+size_text=3
+
+# Liste pour stocker les graphiques
+plots_list=list()
+
+# Boucle pour chaque lag
+for (lag_value in unique(data_final$Lag)) {
+  
+  # Filtrer les données pour le lag actuel
+  subset_data=data_final %>% filter(Lag == lag_value)
+  
+  # Vérifier qu'il y a suffisamment de données
+  if (nrow(subset_data) > 10) {
+    
+    # Ajuster le modèle
+    model=lmer(Total_others ~ poly(Pocillopora,2,raw=T) + (1|Year/Marine.Area), data = subset_data)
+    
+    # Prédictions avec intervalle de confiance
+    predictions_model=plot_model(model, type = "pred", terms = c("Pocillopora [all]"))[["data"]]
+    
+    # Calcul de R² et AIC
+    r2_values=r2(model)
+    r2_marginal=round(r2_values$R2_marginal, 3)   # Variance expliquée par les effets fixes
+    r2_conditional=round(r2_values$R2_conditional, 3)  # Variance expliquée par l'ensemble du modèle
+    aic_value=round(AIC(model), 2)  # AIC
+    
+    # Extraire les coefficients du modèle
+    coef_model=fixef(model)
+    intercept=round(coef_model[1], 2)
+    slope=round(coef_model[2], 2)
+    
+    # Création du graphique
+    plot_lag=ggplot() +
+      geom_point(data = subset_data, aes(x = Pocillopora * 100, y = Total_others * 100), color = palette[5], size = 1, alpha = 0.4) +
+      geom_line(data = predictions_model, aes(x = x * 100, y = predicted * 100), color = palette[5]) +
+      geom_ribbon(data = predictions_model, aes(x = x * 100, ymin = conf.low * 100, ymax = conf.high * 100), fill = palette[5], alpha = 0.3) +
+      theme_classic() +
+      labs(x = "% Pocillopora", y = "% Total others", title = paste("Lag =", lag_value, "year(s)")) +
+      scale_y_continuous(limits = c(0, 52), expand = c(0, 0)) +
+      scale_x_continuous(expand = c(0, 0), limits = c(0, 82)) +
+      annotate("text", x = 3, y = 50, label = paste0("y = ", intercept, " + ", slope, "x"),
+               hjust = 0, size = size_text, fontface = "bold") +
+      annotate("text", x = 3, y = 47, label = paste0("R²marg = ", r2_marginal),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 44, label = paste0("R²cond = ", r2_conditional),
+               hjust = 0, size = size_text) +
+      annotate("text", x = 3, y = 41, label = paste0("AIC = ", aic_value),
+               hjust = 0, size = size_text)
+    
+    # Stocker le graphique dans la liste
+    plots_list[[paste0("Lag_", lag_value)]]=plot_lag
+  }
+}
+
+ggarrange(plotlist=plots_list,ncol=3,nrow=2,align="hv")
+ggsave("~/Documents/PhD/AMP 2025/Results/Lagged_regression_model_total_others.pdf",width=8,height=5)
+```
+
+```{r GAM modèle complet - % coral cover 2005 - 2019}
+###Global gam
+matrix_correlation_long=matrix_correlation %>%
+  filter(Year <=2019 & Year >= 2005)%>%
+  pivot_longer(cols = c(Acropora, Montipora,Pocillopora, Porites, total_cover), 
+               names_to = "Coral", 
+               values_to = "Proportion")
+
+matrix_correlation_long$Coral=factor(matrix_correlation_long$Coral,levels=c("Acropora","Montipora","Pocillopora","Porites","total_cover"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+# Ajuster un GAM global avec interactions entre Year et Genre
+
+data_gam=matrix_correlation_long[matrix_correlation_long$Coral!="All species",]
+
+gam_global=gam(Proportion ~ Coral+s(Year, by = Coral) + s(Marine.Area, bs = "re")+s(Transect, Marine.Area, bs = "re"),data = data_gam, method = "REML",family=quasibinomial)
+
+gam_global=gam(Proportion ~ Coral+s(Year, by = Coral) + s(Marine.Area, bs = "re")+s(Transect, Marine.Area, bs = "re"),data = data_gam, method = "REML",family=betar()) #deviance explained -45% -> not good
+
+gam.check(gam_global)
+summary(gam_global)
+
+pred_global_gam=predict_response(gam_global,terms=list(Year=seq(2005,2019,by=0.1),Coral=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.")),exclude =c("s(Marine.Area)","s(Transect, Marine.Area)") , newdata.guaranteed = TRUE)
+
+
+
+##### Predictions
+#pred_global_gam=plot_model(gam_global,type="pred",terms=c("Year [2005, 2006, 2007, 2008,  2009,   2010,    2011,   2012,    2013,   2014,   2015,    2016,  2017,    2018,    2019,  2020,    2021, 2022,   2023, 2024]","Coral"))[["data"]]
+
+#[2005,   2005.5, 2006,   2006.5, 2007,   2007.5, 2008,   2008.5, 2009,   2009.5, 2010,    2011,   2012,    2013,   2014,   2015,    2016,  2017,    2018,    2019,   2019.5, 2020,   2020.5, 2021,   2021.5, 2022,   2022.5, 2023,   2023.5, 2024]
+
+#[2005,   2005.5, 2006,   2006.5, 2007,   2007.5, 2008,   2008.5, 2009,   2009.5, 2010,   2010.5, 2011,   2011.5, 2012,   2012.5, 2013,   2013.5, 2014,   2014.5, 2015,   2015.5, 2016,   2016.5, 2017,   2017.5, 2018,   2018.5, 2019,   2019.5, 2020,   2020.5, 2021,   2021.5, 2022,   2022.5, 2023,   2023.5, 2024]
+ggplot() +
+    geom_point(data = matrix_correlation_long[matrix_correlation_long$Coral!="All species",], aes(x = Year, y = Proportion * 100, color = Coral), size = 1, alpha = 0.2) +
+    geom_line(data = pred_global_gam, aes(x = x, y = predicted * 100, color = group)) +
+    geom_ribbon(data = pred_global_gam, aes(x = x, ymin = conf.low * 100, ymax = conf.high * 100, fill = group), alpha = 0.3) +
+    theme_classic() +
+    scale_color_manual(values = palette, name = "") +
+    scale_fill_manual(values = palette, name = "") +
+    labs(x = "", y = "% predicted cover") +
+    scale_x_continuous(breaks = seq(2005, 2019, by = 1), expand = c(0.0015, 0.0015)) +
+    scale_y_continuous(limits = c(0, 80), expand = c(0.002, 0.002)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_GAM_evolution_global_without_allsp_model_cut_2005_2019-BETAREG.pdf",width=5,height=4)
+
+
+############ 
+#Slope of gam
+library(modelbased)
+x <- modelbased::estimate_slopes(gam_global, modulate = "Year", length = 100,levels="Coral")
+x=x[x$Coral!="All species",]
+plot(modelbased::visualisation_recipe(x))+ theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "none", #c(0.15, 0.85)
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )+scale_x_continuous(expand=c(0.1,0),limits=c(2010,2019),breaks=seq(2005,2024,by=1))+scale_color_manual(values=palette)+scale_fill_manual(values=palette)#+facet_wrap(~Coral,nrow=4)
+
+ggplot(x)
+
+
+```
+
+```{r Finding when ça décolle avec intial_year variable}
+#pred_global_gam=predict_response(gam_global,terms=list(Year=seq(2009,2019,by=1),Coral=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.")),exclude =c("s(Marine.Area)","s(Transect, Marine.Area)") , newdata.guaranteed = TRUE)
+
+predictions_cut=pred_global_gam[pred_global_gam$x >= 2010 &pred_global_gam$x <= 2019,]
+
+coral_list=c("Pocillopora spp.","Acropora spp.","Montipora spp.","Porites spp.")
+
+results=data.frame(Coral = character(),
+                      initial_year = numeric(),
+                      initial_prediction = numeric(),
+                      year_recovery = numeric(),
+                      amount_year=numeric(),
+                      stringsAsFactors = FALSE)
+
+
+for (coral in coral_list) {
+
+  predictions_coral=predictions_cut %>% filter(group == coral)
+
+  min_date=predictions_coral %>% filter(predicted == min(predicted))
+  min_date=as.data.frame(min_date)
+  
+  # Valeur de la prédiction minimale
+  initial_prediction=predictions_coral$predicted[predictions_coral$x == min_date[1,1]]
+  
+  # Calculer la valeur cible (min + 1%)
+  value_to_reach=initial_prediction + 0.01
+  
+  # Trouver l'année où la prédiction dépasse la cible dans l'intervalle de confiance bas
+  year_recovery=min(predictions_coral$x[predictions_coral$predicted > value_to_reach], na.rm = TRUE)
+  
+  initial_year = min_date[1,1]
+  amount_year=round(year_recovery-initial_year,1)
+  
+  # Ajouter les résultats au dataframe final
+  results=rbind(results, 
+  data.frame(
+    Coral = coral,
+    initial_year=initial_year,
+    initial_prediction = initial_prediction,
+    year_recovery = year_recovery,
+    amount_year=amount_year
+  ))
+}
+```
+
+```{r Finding when ça décolle avec intial_year = 2011}
+predictions_cut=pred_global_gam[pred_global_gam$x >= 2011 &pred_global_gam$x <= 2019,]
+
+coral_list=c("Pocillopora spp.","Acropora spp.","Montipora spp.","Porites spp.")
+
+results=data.frame(Coral = character(),
+                      initial_year = numeric(),
+                      initial_prediction = numeric(),
+                      year_recovery = numeric(),
+                      amount_year=numeric(),
+                      stringsAsFactors = FALSE)
+
+
+for (coral in coral_list) {
+
+  predictions_coral=predictions_cut %>% filter(group == coral)
+
+  min_date=predictions_coral %>% filter(predicted == min(predicted))
+  min_date=as.data.frame(min_date)
+  
+  # Valeur de la prédiction minimale
+  initial_prediction=predictions_coral$predicted[predictions_coral$x == 2011]
+  
+  # Calculer la valeur cible (min + 1%)
+  value_to_reach=initial_prediction + 0.01
+  
+  # Trouver l'année où la prédiction dépasse la cible dans l'intervalle de confiance bas
+  year_recovery=min(predictions_coral$x[predictions_coral$predicted > value_to_reach], na.rm = TRUE)
+  
+  initial_year = 2011
+  amount_year=round(year_recovery-initial_year,1)
+  
+  # Ajouter les résultats au dataframe final
+  results=rbind(results, 
+  data.frame(
+    Coral = coral,
+    initial_year=initial_year,
+    initial_prediction = round(initial_prediction,4),
+    year_recovery = year_recovery,
+    amount_year=amount_year
+  ))
+}
+```
+
+```{r Slope at target year (when ça décolle)}
+# Initialiser un dataframe vide pour stocker les résultats
+slope_results <- data.frame(Coral = character(),
+                            year_n0 = numeric(),
+                            year_n1 = numeric(),
+                            slope = numeric(),
+                            stringsAsFactors = FALSE)
+
+# Boucle sur chaque genre corallien
+for (coral in coral_list) {
+  
+  # Filtrer les données pour le genre corallien actuel
+  df <- predictions_cut[predictions_cut$group == coral, ]
+  
+  # Boucle pour calculer les pentes entre années consécutives
+  for (row in 1:(nrow(df) - 1)) {  # -1 pour éviter de sortir du cadre
+    
+    # Calcul de la pente entre l'année row et l'année row+1
+    slope_value <- (df$predicted[row + 1] - df$predicted[row]) / (df$x[row + 1] - df$x[row])
+    
+    # Ajouter le résultat au dataframe
+    slope_results <- rbind(slope_results, data.frame(
+      Coral = coral,
+      year_n0 = df$x[row],
+      year_n1 = df$x[row + 1],
+      slope = slope_value*100
+    ))
+  }
+}
+
+ggplot()+
+    geom_point()+
+    annotate("rect",xmin=2009,xmax=2019,ymin=-2,ymax=0,fill="grey",alpha=0.2)+
+    #geom_ribbon(aes(ymin=slope_lower,ymax=slope_upper,fill=Coral),alpha=0.3,color=NA)+
+    geom_line(data=slope_results,aes(x=year_n0,y=slope,color=Coral))+
+    scale_color_manual(values = palette, name = "") +
+    scale_fill_manual(values = palette, name = "") +
+    labs(x = "", y = "Slope (% gain in coral cover per year)") +
+    scale_x_continuous(breaks = seq(2006, 2019, by = 1), expand = c(0.0015, 0.0015)) +
+    scale_y_continuous( expand = c(0.002, 0.002),limits=c(-2,8),breaks=seq(-2,8,by=2)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_GAM_evolution_global_without_allsp_model_cut_2009_2019_SLOPES.pdf",width=5,height=4)
+```
+
+```{r Mean slope & CI}
+#Get predictions for each random Marine.Area
+
+pred_global_gam_random=predict_response(gam_global,terms=list(Year=seq(2009,2019,by=0.1),Coral=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp."),Marine.Area=unique(data_gam$Marine.Area)),type="random")
+
+
+# Initialiser un dataframe vide pour stocker les résultats
+slope_results=data.frame(Marine.Area=character(),Coral = character(),
+                            year_n0 = numeric(),
+                            year_n1 = numeric(),
+                            slope = numeric(),
+                            stringsAsFactors = FALSE)
+
+
+for (site in unique(data_gam$Marine.Area)){
+    for (coral in coral_list) {
+      
+      # Filtrer les données pour le genre corallien actuel
+      df=pred_global_gam_random[pred_global_gam_random$group == coral & pred_global_gam_random$facet==site,]
+      
+      # Boucle pour calculer les pentes entre années consécutives
+      for (row in 1:(nrow(df) - 1)) {  # -1 pour éviter de sortir du cadre
+        
+        # Calcul de la pente entre l'année row et l'année row+1
+        slope_value=(df$predicted[row + 1] - df$predicted[row]) / (df$x[row + 1] - df$x[row])
+        
+        # Ajouter le résultat au dataframe
+        slope_results=rbind(slope_results, data.frame(Marine.Area=site,
+          Coral = coral,
+          year_n0 = df$x[row],
+          year_n1 = df$x[row + 1],
+          slope = slope_value*100
+        ))
+      }
+    }
+}
+
+
+slope_ci=slope_results%>%
+  group_by(Coral,year_n0,year_n1)%>%
+  get_summary_stats(slope,type="mean_ci")
+
+ggplot(data=slope_ci,aes(x=year_n0,y=mean,color=Coral))+
+    annotate("rect",xmin=2009,xmax=2019,ymin=-4,ymax=0,fill="grey",alpha=0.2)+
+    geom_ribbon(aes(ymin=mean-ci,ymax=mean+ci,fill=Coral),alpha=0.3,color=NA)+
+    geom_line()+
+    scale_color_manual(values = palette, name = "") +
+    scale_fill_manual(values = palette, name = "") +
+    labs(x = "", y = "Slope (% gain in coral cover per year)") +
+    scale_x_continuous(breaks = seq(2006, 2019, by = 1), expand = c(0.0015, 0.0015)) +
+    scale_y_continuous( expand = c(0.002, 0.002),limits=c(-4,10),breaks=seq(-4,10,by=2)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_GAM_evolution_global_without_allsp_model_cut_2009_2019_SLOPES_mean_ci.pdf",width=5,height=4)
+
+
+############ BOOTSTRAPPING
+
+slope_data=slope_results
+
+
+# Fonction de bootstrapping pour estimer la moyenne des pentes
+slope_bootstrap <- function(data, indices) {
+  sampled_data <- data[indices, ]  # Rééchantillonnage
+  return(mean(sampled_data$slope, na.rm = TRUE))  # Moyenne des pentes
+}
+
+# Initialiser un dataframe pour stocker les résultats
+boot_results <- data.frame(Coral = character(),
+                           year_n0 = numeric(),
+                           year_n1 = numeric(),
+                           slope_mean = numeric(),
+                           slope_lower = numeric(),
+                           slope_upper = numeric(),
+                           stringsAsFactors = FALSE)
+
+# Boucle sur chaque combinaison de year_n0, year_n1 et Coral
+for (coral in unique(slope_data$Coral)) {
+  
+  for (year_start in unique(slope_data$year_n0)) {
+    
+    for (year_end in unique(slope_data$year_n1[slope_data$year_n0 == year_start])) {
+      
+      # Filtrer les données pour le genre corallien et les années actuelles
+      df <- slope_data %>%
+        filter(Coral == coral, year_n0 == year_start, year_n1 == year_end)
+      
+      # Vérifier qu'on a au moins 2 observations pour faire du bootstrapping
+      if (nrow(df) > 1) {
+        # Appliquer le bootstrapping avec 1000 rééchantillonnages
+        boot_out <- boot(df, slope_bootstrap, R = 1000)
+        
+        # Extraire l'IC 95% (quantiles 2.5% et 97.5%)
+        ci <- boot.ci(boot_out, type = "perc")$percent[4:5]
+        
+        # Ajouter les résultats au dataframe
+        boot_results <- rbind(boot_results, data.frame(
+          Coral = coral,
+          year_n0 = year_start,
+          year_n1 = year_end,
+          slope_mean = mean(df$slope, na.rm = TRUE),
+          slope_lower = ci[1],
+          slope_upper = ci[2]
+        ))
+      }
+    }
+  }
+}
+
+
+ggplot(data=boot_results,aes(x=year_n0,y=slope_mean,color=Coral))+
+    annotate("rect",xmin=2009,xmax=2019,ymin=-4,ymax=0,fill="grey",alpha=0.2)+
+    geom_ribbon(aes(ymin=slope_lower,ymax=slope_upper,fill=Coral),alpha=0.3,color=NA)+
+    geom_line()+
+    scale_color_manual(values = palette, name = "") +
+    scale_fill_manual(values = palette, name = "") +
+    labs(x = "", y = "Slope (% gain in coral cover per year)") +
+    scale_x_continuous(breaks = seq(2006, 2019, by = 1), expand = c(0.0015, 0.0015)) +
+    scale_y_continuous( expand = c(0.002, 0.002),limits=c(-4,10),breaks=seq(-4,10,by=2)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+
+```
+
+
+```{r Ajout tangentes à year_recovery au plot de prédiction du GAM}
+
+# Séquence de x pour laquelle on trace les droites
+x_seq <- seq(2009, 2019, by = 0.1)
+
+# Initialiser le tableau des droites
+straight_lines <- data.frame(Coral = character(),
+                             x = numeric(),
+                             y = numeric(),
+                             stringsAsFactors = FALSE)
+
+# Boucle sur chaque genre
+for (coral in c("Acropora spp.","Pocillopora spp.","Porites spp.","Montipora spp.")) {
+  x0 <- round(results$year_recovery[results$Coral==coral], 1)
+  
+  # 1. Récupérer la pente à year_n0 = year_recovery
+  slope_raw <- slope_results %>%
+    filter(Coral == coral, round(year_n0, 1) == x0) %>%
+    pull(slope)
+  
+  if (length(slope_raw) == 0) next
+  
+  # Conversion de la pente à l’échelle des proportions
+  slope <- slope_raw / 100
+  
+  # 2. Récupérer la prédiction pour x0
+  y0 <- pred_global_gam %>%
+    filter(group == coral, round(x, 1) == x0) %>%
+    pull(predicted)
+  
+  if (length(y0) == 0) next
+  
+  # 3. Calculer la droite : y = slope * (x - x0) + y0
+  y_vals <- slope * (x_seq - x0) + y0
+  
+  straight_lines <- rbind(straight_lines,
+                          data.frame(Coral = coral,
+                                     x = x_seq,
+                                     y = y_vals))
+}
+
+
+ggplot() +
+    geom_point(data = matrix_correlation_long[matrix_correlation_long$Coral!="All species",], aes(x = Year, y = Proportion * 100, color = Coral), size = 1, alpha = 0.2) +
+    geom_line(data = pred_global_gam, aes(x = x, y = predicted * 100, color = group)) +
+    geom_ribbon(data = pred_global_gam, aes(x = x, ymin = conf.low * 100, ymax = conf.high * 100, fill = group), alpha = 0.3) +
+    geom_line(data = straight_lines, aes(x = x, y = y*100, color = Coral), linetype = "dashed")+
+    theme_classic() +
+    scale_color_manual(values = palette, name = "") +
+    scale_fill_manual(values = palette, name = "") +
+    labs(x = "", y = "% predicted cover") +
+    scale_x_continuous(breaks = seq(2006, 2019, by = 1), expand = c(0.0015, 0.0015)) +
+    scale_y_continuous(limits = c(0, 80), expand = c(0.002, 0.002)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+
+
+```
+
+
+
+
+
+
+```{r GAM modèles individuels}
+####### Modele Acropora
+gam_acro=gam(Acropora ~ s(Year) + s(Marine.Area, bs = "re"),data = matrix_correlation, method = "REML")
+gam_acro=gam(Acropora ~ s(Year) + s(Marine.Area, bs = "re"),data = matrix_correlation, method = "REML",family=quasibinomial)
+summary(gam_acro)
+check_model(gam_acro)
+
+pred_acro=plot_model(gam_acro,type="pred",terms=c("Year [2005,   2005.5, 2006,   2006.5, 2007,   2007.5, 2008,   2008.5, 2009,   2009.5, 2010,   2010.5, 2011,   2011.5, 2012,   2012.5, 2013,   2013.5, 2014,   2014.5, 2015,   2015.5, 2016,   2016.5, 2017,   2017.5, 2018,   2018.5, 2019,   2019.5, 2020,   2020.5, 2021,   2021.5, 2022,   2022.5, 2023,   2023.5, 2024]"))[["data"]]
+pred_acro=plot_model(gam_acro,type="pred",terms=c("Year [all]"))[["data"]]
+ggplot()+
+    geom_point(data=matrix_correlation,aes(x=Year,y=Acropora*100),color=palette[1],size=1,alpha=0.4)+
+    geom_line(data=pred_acro,aes(x=x,y=predicted*100),color=palette[1])+
+    geom_ribbon(data=pred_acro,aes(x=x,ymin=conf.low*100,ymax=conf.high*100),fill=palette[1],alpha=0.3)+
+    theme_classic()+
+    labs(x="% Acropora",y="% predicted cover")+
+    scale_y_continuous(limits=c(0,45),expand=c(0,0))+
+    scale_x_continuous(expand=c(0,0),breaks=seq(2005,2023,by=2))
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_GAM_evolution_global.pdf",width=4,height=3)
+
+
+```
+
+```{r GAM individuel (par genre) - 2010-2019}
+
+######## 2010-2019 model by coral species
+gam_global=gam(Pocillopora ~ s(Year) + s(Marine.Area, bs = "re"),data = data_model, method = "REML",family=quasibinomial)
+gam.check(gam_global)
+summary(gam_global)
+
+
+pred_global_gam=plot_model(gam_global,type="pred",terms=c("Year [all]"))[["data"]]
+ggplot() +
+    geom_point(data = data_model, aes(x = Year, y = Pocillopora * 100), size = 1, alpha = 0.2) +
+    geom_line(data = pred_global_gam, aes(x = x, y = predicted * 100)) +
+    geom_ribbon(data = pred_global_gam, aes(x = x, ymin = conf.low * 100, ymax = conf.high * 100), alpha = 0.3) +
+    theme_classic() +
+    labs(x = "", y = "% predicted cover") +
+    scale_x_continuous(breaks = seq(2010, 2019, by = 1), expand = c(0.002, 0.002)) +
+    scale_y_continuous(limits = c(0, 100), expand = c(0.002, 0.002)) +
+    theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.15, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )
+ggsave("~/Documents/PhD/AMP 2025/Results/Regressions_GAM_evolution_global_2010-2019.pdf",width=5,height=4)
+
+```
+
+
+```{r GAM Pocillo 2005-2024}
+gam_pocillo=gam(Pocillopora~s(Year),data=matrix_correlation,family=quasibinomial)
+
+
+pred_pocillo=plot_model(gam_pocillo,type="pred",terms=c("Year [2005,   2005.5, 2006,   2006.5, 2007,   2007.5, 2008,   2008.5, 2009,   2009.5, 2010,   2010.5, 2011,   2011.5, 2012,   2012.5, 2013,   2013.5, 2014,   2014.5, 2015,   2015.5, 2016,   2016.5, 2017,   2017.5, 2018,   2018.5, 2019,   2019.5, 2020,   2020.5, 2021,   2021.5, 2022,   2022.5, 2023,   2023.5, 2024]"))[["data"]]
+ggplot()+
+    geom_point(data=matrix_correlation,aes(x=Year,y=Pocillopora*100),color=palette[1],size=1,alpha=0.4)+
+    geom_line(data=pred_pocillo,aes(x=x,y=predicted*100),color=palette[1])+
+    geom_ribbon(data=pred_pocillo,aes(x=x,ymin=conf.low*100,ymax=conf.high*100),fill=palette[1],alpha=0.3)+
+    theme_classic()+
+    labs(x="% Pocillopora",y="% predicted cover")+
+    scale_y_continuous(limits=c(0,45),expand=c(0,0))+
+    scale_x_continuous(expand=c(0,0),breaks=seq(2005,2023,by=2))
+
+library(modelbased)
+x <- modelbased::estimate_slopes(gam_global, modulate = "Year", length = 100,levels="Coral")
+
+plot(modelbased::visualisation_recipe(x))+ theme_bw() +
+    theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "none", #c(0.15, 0.85)
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 0.5),
+        panel.border = element_rect(size = 1),
+        legend.text = element_text(size = 10, margin = margin(t = 3, unit = "pt")),  # Add spacing between legend items
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")  # Increase vertical spacing
+    )+scale_x_continuous(expand=c(0,0),breaks=seq(2005,2024,by=1))+scale_color_manual(values=palette)+scale_fill_manual(values=palette)
+
+```
+
+
+```{r Sigmoïde 2010-2019}
+####Pocillopora
+mod_sig_poc=nlme(Pocillopora ~ SSfpl(Year,a,b,c,d), 
+                   data = data_model,
+                   fixed = a + b + c + d ~ 1,  # Paramètres fixes
+                   random = a+b+c+d~ 1,  # Effet aléatoire sur le plateau par `Marine.Area`
+                 groups=~Marine.Area,
+                   start = c(a = mean(data_model$Pocillopora), 
+                             b = 0.1, 
+                             c = mean(data_model$Year), 
+                             d = 0))
+summary(mod_sig_poc)
+R2M(mod_sig_poc)
+# Séquence de valeurs pour Pocillopora
+year_seq=seq(min(data_model$Year), max(data_model$Year), length.out = 100)
+#year_seq=unique(data_model$Year)
+new_data=data.frame(Year = year_seq)
+
+# Calcul des prédictions et des intervalles de confiance
+pred=predict_nlme(mod_sig_poc, newdata = new_data, interval = "conf")
+pred=cbind(new_data,pred)
+
+# Visualisation des résultats
+ggplot()+
+  geom_point(data=data_model,aes(x=Year,y=Pocillopora*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=Year,y=Estimate*100),color=palette[3])+
+  geom_ribbon(data=pred,aes(x=Year,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="Year",y="% Pocillopora")+
+  scale_y_continuous(limits=c(0,82),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(2010,2019.5),breaks=seq(2010,2019,by=1))
+
+ggsave("~/Documents/PhD/AMP 2025/Results/Sigmoide_Pocillopora_2010-2019.pdf",width=5,height=4)
+
+
+####Acropora
+mod_sig_acro=nlme(Acropora ~ a / (1 + exp(-b * (Year - c))) + d, 
+                   data = data_model,
+                   fixed = a + b + c + d ~ 1,  # Paramètres fixes
+                   random = a +b+c+d~ 1 | Marine.Area,  # Effet aléatoire sur le plateau par `Marine.Area`
+                   start = c(a = max(data_model$Acropora), 
+                             b = 0.1, 
+                             c = mean(data_model$Year), 
+                             d = min(data_model$Acropora)),
+                   control = nlmeControl(maxIter = 1000, pnlsMaxIter = 800))
+summary(mod_sig_acro)
+R2M(mod_sig_acro)
+# Séquence de valeurs pour Acropora
+year_seq=seq(min(data_model$Year), max(data_model$Year), length.out = 100)
+#year_seq=unique(data_model$Year)
+new_data=data.frame(Year = year_seq)
+
+# Calcul des prédictions et des intervalles de confiance
+pred=predict_nlme(mod_sig_acro, newdata = new_data, interval = "conf")
+pred=cbind(new_data,pred)
+
+# Visualisation des résultats
+ggplot()+
+  geom_point(data=data_model,aes(x=Year,y=Acropora*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=Year,y=Estimate*100),color=palette[1])+
+  geom_ribbon(data=pred,aes(x=Year,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="Year",y="% Acropora")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(2010,2019),breaks=seq(2010,2019,by=1))
+
+
+
+####Montipora
+mod_sig_montip=nlme(Montipora ~ a / (1 + exp(-b * (Year - c))), 
+                   data = data_model,
+                   fixed = a + b + c + d ~ 1,  # Paramètres fixes
+                   random = a +b+c+d ~ 1 | Marine.Area,  # Effet aléatoire sur le plateau par `Marine.Area`
+                   start = c(a = max(data_model$Montipora), 
+                             b = 0.1, 
+                             c = mean(data_model$Year), 
+                             d = min(data_model$Montipora)+0.001),
+                   control = nlmeControl(maxIter = 200, pnlsMaxIter = 100))
+summary(mod_sig_montip)
+R2M(mod_sig_montip)
+# Séquence de valeurs pour Montipora
+year_seq=seq(min(data_model$Year), max(data_model$Year), length.out = 100)
+#year_seq=unique(data_model$Year)
+new_data=data.frame(Year = year_seq)
+
+# Calcul des prédictions et des intervalles de confiance
+pred=predict_nlme(mod_sig_montip, newdata = new_data, interval = "conf")
+pred=cbind(new_data,pred)
+
+# Visualisation des résultats
+ggplot()+
+  geom_point(data=data_model,aes(x=Year,y=Montipora*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=Year,y=Estimate*100),color=palette[1])+
+  geom_ribbon(data=pred,aes(x=Year,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="Year",y="% Montipora")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(2010,2019),breaks=seq(2010,2019,by=1))
+
+
+
+####Porites
+mod_sig_porites=nlme(Porites~ a / (1 + exp(-b * (Year - c))) + d, 
+                   data = data_model,
+                   fixed = a + b + c + d ~ 1,  # Paramètres fixes
+                   random = a + c ~ 1 | Marine.Area,  # Effet aléatoire sur le plateau par `Marine.Area`
+                   start = c(a = max(data_model$Porites), 
+                             b = 0.5, 
+                             c = mean(data_model$Year), 
+                             d = min(data_model$Porites)),
+                   control = nlmeControl(maxIter = 500, pnlsMaxIter = 200))
+summary(mod_sig_porites)
+R2M(mod_sig_porites)
+# Séquence de valeurs pour Porites
+year_seq=seq(min(data_model$Year), max(data_model$Year), length.out = 100)
+#year_seq=unique(data_model$Year)
+new_data=data.frame(Year = year_seq)
+
+# Calcul des prédictions et des intervalles de confiance
+pred=predict_nlme(mod_sig_porites, newdata = new_data, interval = "conf")
+pred=cbind(new_data,pred)
+
+# Visualisation des résultats
+ggplot()+
+  geom_point(data=data_model,aes(x=Year,y=Porites*100),color=palette[1],size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=Year,y=Estimate*100),color=palette[1])+
+  geom_ribbon(data=pred,aes(x=Year,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[1],alpha=0.3)+
+  theme_classic()+
+  labs(x="Year",y="% Porites")+
+  scale_y_continuous(limits=c(0,110),expand=c(0,0))+
+  scale_x_continuous(expand=c(0,0),limits=c(2010,2019),breaks=seq(2010,2019,by=1))
+
+
+mod_sig_porites_nlmer <- nlmer(Porites ~ a / (1 + exp(-b * (Year - c))) + d ~ 
+                                 (1 | Marine.Area), 
+                               data = data_model,
+                               start = c(a = median(data_model$Porites), 
+                                         b = 0.5, 
+                                         c = median(data_model$Year), 
+                                         d = min(data_model$Porites) + 0.01))
+
+#### Test sigmoïde sans effets aléatoires
+sigmoid_poc=nls(Pocillopora~SSfpl(Year,a,b,c,d),data=data_model)
+summary(sigmoid_poc)
+
+# Séquence de valeurs pour Montipora
+year_seq=seq(min(data_model$Year), max(data_model$Year), length.out = 100)
+#year_seq=unique(data_model$Year)
+new_data=data.frame(Year = year_seq)
+
+# Calcul des prédictions et des intervalles de confiance
+pred=predict_nls(sigmoid_poc, newdata = new_data, interval = "conf")
+pred=cbind(new_data,pred)
+
+# Visualisation des résultats
+ggplot()+
+  geom_point(data=data_model,aes(x=Year,y=Pocillopora*100),color=palette[3],size=1,alpha=0.4)+
+  geom_line(data=pred,aes(x=Year,y=Estimate*100),color=palette[3])+
+  geom_ribbon(data=pred,aes(x=Year,ymin=Q2.5*100,ymax=Q97.5*100),fill=palette[3],alpha=0.3)+
+  theme_classic()+
+  labs(x="Year",y="% Pocillopora")+
+  scale_y_continuous(limits=c(-2,82))+
+  scale_x_continuous(expand=c(0,0),limits=c(2010,2019.5),breaks=seq(2010,2019,by=1))
+```
+
+

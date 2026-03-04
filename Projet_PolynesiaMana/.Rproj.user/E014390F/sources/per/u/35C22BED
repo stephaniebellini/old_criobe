@@ -1,0 +1,29 @@
+{
+    "id": "35C22BED",
+    "path": null,
+    "project_path": null,
+    "type": "r_markdown",
+    "hash": "2778516960",
+    "contents": "",
+    "dirty": true,
+    "created": 1756855632720.0,
+    "source_on_save": false,
+    "relative_order": 1,
+    "properties": {
+        "tempName": "Untitled1",
+        "chunk_output_type": "inline",
+        "source_window_id": "",
+        "Source": "Source",
+        "cursorPosition": "4,0",
+        "scrollLine": "0",
+        "docOutlineVisible": "0"
+    },
+    "folds": "",
+    "lastKnownWriteTime": 1692785362888,
+    "encoding": "",
+    "collab_server": "",
+    "source_window": "",
+    "last_content_update": 1756855751916,
+    "read_only": false,
+    "read_only_alternatives": []
+}

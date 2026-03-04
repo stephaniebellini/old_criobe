@@ -1,0 +1,2939 @@
+---
+title: "AMP2025_Aurelie"
+format: html
+editor: visual
+---
+
+```{r, work area}
+
+getwd() # Permet de vérifier quel est le directory
+setwd("/Users/aurelieaqua/Dropbox/Mac/Documents/THESE/AMP_2025")
+
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+#0. Packages & functions
+
+```{r Packages & ggplot theme}
+
+library(vegan)
+library(reshape)
+library(reshape2)
+library(grDevices)
+#library(plyr)
+library(ggplot2)
+library(gridExtra)
+library(RColorBrewer)
+library(stringr)
+library(dplyr)
+library(MetBrewer)
+library(RColorBrewer)  
+library(viridis)
+library(scales)
+library(tidyr)
+library(zoo)
+library(lme4)       # Pour modèles linéaires mixtes (LMM)
+library(nlme)       # Pour modèles mixtes alternatifs
+library(vegan)      # Pour analyses PERMANOVA
+library(smatr)      # Pour régression major axis (MA regression)
+library(cluster)    # Pour clustering
+library(factoextra) # Pour visualisation des cluster
+library(ggplot2)
+library(FactoMineR)  # Pour l'ACP
+library(factoextra)  # Pour visualiser l'ACP et le clustering
+library(cluster)     # Pour silhouette et clustering
+library(dplyr)
+library(patchwork)
+library(FactoMineR)
+library(Factoshiny)
+library(devtools) # Permet d'installer des packages disponibles notamment que par Github
+
+devtools::install_github("pmartinezarbizu/pairwiseAdonis/pairwiseAdonis")
+
+library(pairwiseAdonis)
+
+theme_laet2=function(){
+  theme_classic(11) +
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5, size=14,color="gray40",vjust=1))+
+    theme(axis.text.y = element_text(angle = 0,  size=14,color="gray40")) +
+    theme(axis.title = element_text(  size=20,color="black", face="bold"))+
+    theme(axis.line.x = element_line(color='black', size=0.5)) +
+    theme(axis.line.y = element_line(color='black', size=0.5)) +
+    theme(legend.position='right') +
+    theme(legend.key=element_rect(fill = NULL, colour = "white", size = NULL, linetype = NULL, color = NULL)) +
+    theme(plot.title = element_text(face = "bold", size=16,lineheight=1, colour="gray40"))+
+    theme(strip.text = element_text(size = 16, face="bold.italic", colour = "gray50", angle = 0))+
+    theme(strip.background = element_rect(color="black", fill="gray90", size=1, linetype="solid"))+
+    theme(panel.background = element_rect(fill = "white", colour = "black",size = 1, linetype = "solid"),
+          panel.grid = element_blank())
+}
+
+
+theme_laet3=function(){ theme(text = element_text(size=12), 
+        axis.text.x = element_text(angle=45,hjust = 1),
+        legend.position = c(0.9, 0.7),
+        legend.title = element_blank(),
+        legend.background = element_blank(),
+        strip.background = element_blank(),
+        strip.text.x = element_blank(),
+        legend.text.align = 0,
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank())}
+ 
+```
+
+#1. Datasets ##1.1. Long format = initial form of the dataframe
+
+```{r Dataset "sub" : transects since 2005}
+
+setwd("~/Dropbox/Mac/Documents/THESE/AMP_2025")
+getwd()
+
+sub <- read.table("AMPsubstrat4.csv", header= T, sep=";", dec=".")
+sub = na.omit(sub)
+
+sub=sub %>%
+  mutate(Habitat = str_replace_all(Habitat, ".*Barrier.*", "Barrier reef"))
+unique(sub$Habitat)
+
+# On supprime deux sites et on ne garde que les échantillonnages faits en mars
+
+sub <- sub %>%
+  filter(Season == "Mar")%>%
+  filter (Marine.Area != "Atiha" & Marine.Area != "Nuarei")
+
+sub$Marine.Area =droplevels(as.factor(sub$Marine.Area))
+
+```
+
+##1.2. Long format -\> Sous-jeux de données
+
+```{r Corals only, by habitats}
+# Keep corals only
+cor<-c("Acanthastrea","Acropora","Astrea", "Astreopora","CorNonId","Coscinaraea","Cyphastrea","Dipsastrea","Fungia","Gardineroseris","Goniastrea","Herpolitha","Leptastrea","Leptoseris","Lobophyllia","Millepora","Montipora","Napopora","Pavona","Pocillopora","Phymastrea","Porites","Psammocora")
+
+# Keep Selected habitat: Barriere
+sub.br<-subset(sub,Habitat=="Barrier reef")
+sub.br.cor<-sub.br[sub.br$Substrate %in% cor,]
+
+
+# fringing
+sub.fr<-subset(sub,Habitat=="Fringing reef")
+sub.fr.cor<-sub.fr[sub.fr$Substrate %in% cor,]
+
+#fore reef
+sub.pe<-subset(sub,Habitat=="Outer slope")
+sub.pe.cor<-sub.pe[sub.pe$Substrate %in% cor,]
+
+```
+
+##1.3. Wide format = species x site matrix --\> COVER
+
+```{r Transects wide format (sub wide) --> COVER }
+# Summarise data
+#sub.plot<-summarySE(sub, measurevar="proportion",groupvars=c("Year","Habitat","Substrate"))
+
+### Transform to site species matrix
+data1<-sub
+data1$Year=as.numeric(data1$Year)
+data1$Transect=as.numeric(data1$Transect)
+
+# alternative reshape
+data2 = data1
+names(data2) = tolower(names(data2))
+data_temp = melt(data2, id=c("year","season","date","marine.area","habitat","transect","substrate"), measure.vars="proportion", na.rm=FALSE)
+cover = cast(data_temp,year+season+date+marine.area+habitat+transect ~ substrate,sum,add.missing = F)
+
+
+colnames(cover[15])
+names(cover)[15]<-"CorNonId"
+str(cover)
+```
+
+##1.4. Wide format -\> sous-jeux de données
+
+```{r Corals only, by habitats}
+#Outer slope 
+cov.pe<-subset(cover,habitat=="Outer slope")
+coral.pe=cov.pe[, names(cov.pe) %in% cor]
+coral.pe=cbind(cov.pe[,1:6],coral.pe)
+cor.tot.pe<-data.frame(coral.pe[,1:6],rowSums(coral.pe[,7:27]))
+names(cor.tot.pe)[7]<-"total"
+
+#Fringing reef
+cov.fr<-subset(cover,habitat=="Fringing reef")
+coral.fr=cov.fr[, names(cov.fr) %in% cor]
+coral.fr=cbind(cov.fr[,1:6],coral.fr)
+cor.tot.fr<-data.frame(coral.fr[,1:6],rowSums(coral.fr[,7:27]))
+names(cor.tot.fr)[7]<-"total"
+
+#Barrier 
+cov.br<-subset(cover,habitat=="Barrier reef")
+coral.br=cov.br[, names(cov.br) %in% cor]
+coral.br=cbind(cov.br[,1:6],coral.br)
+cor.tot.br<-data.frame(coral.br[,1:6],rowSums(coral.br[,7:27]))
+names(cor.tot.br)[7]<-"total"
+```
+
+#2. Coral cover dynamics (Pas utile pour moi)
+
+```{r Coral cover dynamics by main genera (and all) by sites}
+tot.pe<-summarySE(cor.tot.pe,measurevar="total",groupvars=c("marine.area","year"))
+colnames(tot.pe)[4]="mean"
+tot.pe$Category="All species"
+poc.pe<-summarySE(coral.pe, measurevar="Pocillopora",groupvars=c("marine.area","year"))
+colnames(poc.pe)[4]="mean"
+poc.pe$Category="Pocillopora"
+acr.pe<-summarySE(coral.pe, measurevar="Acropora",groupvars=c("marine.area","year"))
+colnames(acr.pe)[4]="mean"
+acr.pe$Category="Acropora"
+por.pe<-summarySE(coral.pe, measurevar="Porites",groupvars=c("marine.area","year"))
+colnames(por.pe)[4]="mean"
+por.pe$Category="Porites"
+mon.pe<-summarySE(coral.pe, measurevar="Montipora",groupvars=c("marine.area","year"))
+colnames(mon.pe)[4]="mean"
+mon.pe$Category="Montipora"
+
+coral_cover_dynamics=rbind(tot.pe,poc.pe,acr.pe,por.pe,mon.pe)
+coral_cover_dynamics$Category=factor(coral_cover_dynamics$Category,levels=c("Acropora","Montipora","Pocillopora","Porites","All species"),labels=c("Acropora spp.","Montipora spp.","Pocillopora spp.","Porites spp.","All species"))
+
+colV=met.brewer("Hokusai1", n = 5)
+#p.cum.pe<-
+  
+ggplot(coral_cover_dynamics,aes(x=year,y=mean*100))+
+  geom_point(aes(color=Category),size=1)+
+  geom_line(aes(color=Category))+
+  #geom_errorbar(aes(ymin=mean*100-sd*100,ymax=mean*100+sd*100),width=0,alpha=0.2)+
+  geom_ribbon(aes(ymin=mean*100-se*100,ymax=mean*100+se*100,fill=Category),width=0,alpha=0.2)+
+  scale_colour_manual(values=colV)+
+  scale_fill_manual(values=colV)+
+  facet_wrap(~marine.area,nrow=5,scales="free")+
+  scale_x_continuous(breaks=seq(2006,2024,by=2),expand = c(0, 0))+
+  scale_y_continuous(limits=c(0,100),expand = c(0, 0))+
+  labs(y="% cover",x="",title="Fore reef")+
+  theme_bw()+	theme(panel.grid.major=element_blank(),panel.grid.minor=element_blank(),legend.position="bottom",legend.direction="horizontal",legend.title=element_blank(),legend.key=element_blank(),text=element_text(size=14),strip.background = element_rect(fill="white"),axis.text.x = element_text(angle=90,vjust=0.5,hjust=0.5))
+
+```
+
+#3. Phi and CV Across the 3 Habitats of each Site
+
+##3.1. Initial elements before the loop
+
+```{r, df initial = cover}
+
+# Objectif: Obtenir 2 graphiques pour chacun des sites : série temporelle de CV et Phi, régression linéaire (+ intervalles de conf) de CV en fonction de Phi 
+
+Sites <- c("Afareaitu", "Entre 2 baies", "Gendron", "Haapiti", "Tiahura", "Maatea", 
+           "Motu Ahi", "Pihaena", "Taotaha", "Temae", "Aroa", "Tetaiuo")
+
+cor <- c("Acanthastrea", "Acropora", "Astrea", "Astreopora", "CorNonId", "Coscinaraea",
+         "Cyphastrea", "Dipsastrea", "Fungia", "Gardineroseris", "Goniastrea",
+         "Herpolitha", "Leptastrea", "Leptoseris", "Lobophyllia", "Millepora",
+         "Montipora", "Napopora", "Pavona", "Pocillopora", "Phymastrea",
+         "Porites", "Psammocora")
+
+# Listes pour stocker les graphiques et dataframes
+Graphiques <- list()
+stability_all_sites<- list()
+summary_sites <- list()
+
+```
+
+##3.2. "For" loop for each site (synchrony and stability of the habitats of each site)
+
+```{r, df initial = cover}
+
+for (i in Sites) {
+  
+  print(paste("Traitement du site :", i))  # Vérifier l'avancement
+  
+  # Filtrer les données pour le site en cours
+  df_site <- cover %>%  
+    filter(marine.area == i)%>% 
+    filter(season =="Mar")
+  
+  if (nrow(df_site) == 0) {
+    print(paste("Aucune donnée pour", i, "- Passage au suivant."))
+    next  # Passe au site suivant si df_site est vide
+  }
+  
+  df_site[is.na(df_site)] <- 0 # Remplace tous les NA par des 0
+  
+  # Agréger les données par année et habitat
+  df_blue_site <- df_site %>% 
+    group_by(year, marine.area, habitat) %>%  
+    dplyr::summarise_all(mean, na.rm=TRUE)
+  
+  df_blue_site$season <- NULL 
+  df_blue_site$date <- NULL
+  df_blue_site$transect <- NULL 
+  
+  df_blue_site <- data.frame(df_blue_site)
+
+  df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor]
+  df_trie <- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame()
+  
+  # Calculer la somme des recouvrements coralliens
+  site_sums <- df_trie %>%
+    mutate(sum = select(., 4:24) %>%
+             rowSums(na.rm = TRUE))
+  
+  Tot_sums <- site_sums %>% 
+    filter(marine.area == i, year >= 2005)
+  
+  # Calcul de Phi et CV
+  mean_across <- rollapply(Tot_sums[c(4:25)], 6, mean, by=3, fill=NA, na.rm = TRUE)
+  mean_across <- cbind(Tot_sums[c(1:3)], mean_across)
+  
+  var_across <- rollapply(Tot_sums[c(4:25)], 6, var, by=3, fill=NA, na.rm = TRUE)
+  var_across <- cbind(Tot_sums[c(1:3)], var_across)
+  
+  mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+  var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+  
+  # Calcul de la synchronie (Phi)
+  sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+  rho_across <- sqr_var_across %>%
+    mutate(rho = select(., 1:21) %>%
+             rowSums(na.rm = FALSE)) 
+  
+  rho_across_V2 <- rho_across$rho^2 
+  com_variance_across <- var_across_2$sum  
+  phi_across <- data.frame(com_variance_across / rho_across_V2)
+  
+  # Résultat pour synchronie
+  phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+  names(phi_result) <- c("year", "marine.area", "phi")
+  
+  # Graphique intermédiaire: 
+  
+  # Calcul de CV
+  sample_mean_across <- mean_across_2[-c(1:3,25)]
+  stnd_mean_across <- sample_mean_across / mean_across_2$sum
+  
+  var_across_NA <- na.omit(var_across_2[c(4:24)])  
+  sample_mean_across_NA <- na.omit(sample_mean_across)
+  
+  stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+  CV_across <- stnd_mean_across * stnd_var_across  
+  
+  CV_com_across <- CV_across %>%  
+    mutate(ALL = select(., 1:21) %>%
+             rowSums(na.rm = TRUE))
+  
+  CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+  CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+  names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+  stability_across <- merge(phi_result, CV_across_final)
+  
+  stability_across_long<-stability_across %>% 
+    tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+  
+  unique(stability_across_long$year)
+  stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+  #stability_across_long$year_plot <- stability_across_long$year + 1
+  
+  stability_all_sites <- rbind(stability_all_sites, stability_across[, c("year", "marine.area", "phi", "CV")])
+  
+  # Premier graphique - série temporelle 
+  
+  couleurs <- c("#6c9a8b", "#e8998d")
+  
+  Graph_1 <- ggplot(stability_across_long, aes(x = year, y=value, color=measures)) +
+    geom_vline(xintercept = 2010, linetype ="dashed", color="#343a40", size=1)+
+    geom_vline(xintercept=2019, linetype="dashed", color= "#343a40", size=1)+
+    geom_point(size = 2) +
+    geom_path() +
+    theme_bw() +
+    labs(x = "Year", y = "Value") +
+    labs(title = i)+
+    ylim(0,1.3)+
+    theme(
+      text = element_text(size = 12),
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      legend.position = c(0.90, 0.85),
+      legend.title = element_blank(),
+      legend.background = element_blank(),
+      panel.grid.major = element_blank(),
+      panel.grid.minor = element_blank(),
+      axis.title.x = element_text(face=2, size=8, color="black"),
+      axis.title.y=element_text(face=2, size=8, color="black"),
+      title=element_text(face=2, size=10, color="black")
+    ) +
+    scale_x_continuous(n.breaks = 11, limits = c(2006, 2024)) +
+    scale_color_manual(values = couleurs)
+  
+  Graphiques[[paste0("plot_serie_", i)]] <- Graph_1
+  
+  # 2ème graphique : Régression linéaire et graphique associée
+  
+  lm_model <- lm(CV ~ phi, data = stability_across)
+  
+  slope <- coef(lm_model)[2]
+  intercept <- coef(lm_model)[1]
+  R2 <- summary(lm_model)$r.squared
+  
+  mean_CV <- mean(stability_across$CV, na.rm = TRUE)
+  mean_Phi <- mean(stability_across$phi, na.rm = TRUE)
+  var_CV <- sd(stability_across$CV, na.rm=TRUE)
+  var_Phi <- sd(stability_across$phi, na.rm=TRUE)
+  
+  summary_sites <- rbind(summary_sites, data.frame(marine.area = i, Slope = slope, R2 = R2, Intercept =intercept, Mean_CV = mean_CV, Mean_Phi = mean_Phi, Var_CV =var_CV, Var_Phi =var_Phi))
+  
+  equation_lm <- bquote(atop(CV == .(round(slope, 2)) * phi + .(round(intercept, 2)),
+                              R^2 == .(round(R2, 3))))
+  
+  x_pos <- min(stability_across$phi) + 0.25 * (max(stability_across$phi) - min(stability_across$phi))
+  y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+  
+  Graph_2 <-ggplot(stability_across, aes(x= phi, y = CV)) +
+    geom_smooth(method="lm", se=TRUE,color = "#6096ba", fill= "#a3cef1")+
+    annotate("text", x=x_pos, y=y_pos, label=equation_lm, size=4, color="#2b2d42")+
+    geom_point(size = 2.5, color="#343a40") +
+    labs(x = expression(phi), y = "CV") +
+    theme_bw() +
+    labs(title=paste0("Régression linéaire - ", i))+
+    theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="#343a40"),
+          axis.title.y=element_text(face=2, size=8, color="#343a40"),
+          title=element_text(face=2, size=8, color="#343a40"))
+  
+  Graphiques[[paste0("regression_lm_", i)]] <- Graph_2
+  
+  ggsave(filename = paste0("plot_serie_", i, ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+  ggsave(filename = paste0("regression_", i, ".png"), plot = Graph_2, width=5, height=5, dpi = 300)
+  
+}
+
+summary_sites <- unique(summary_sites) # Pour enlever les doublons des lignes qui sont identiques et n'avoir qu'une seule ligne par marine.area
+
+```
+
+##3.3. Affichage des graphiques
+
+```{r}
+
+# Récupérer les graphiques dans la liste
+
+Afa_1 <- Graphiques[["plot_serie_Afareaitu"]]
+Afa_2 <- Graphiques[["regression_lm_Afareaitu"]]
+
+Gen_1<- Graphiques[["plot_serie_Gendron"]]
+Gen_2 <- Graphiques[["regression_lm_Gendron"]]
+
+Haa_1 <- Graphiques[["plot_serie_Haapiti"]]
+Haa_2 <- Graphiques[["regression_lm_Gendron"]]
+
+Tia_1 <- Graphiques[["plot_serie_Tiahura"]]
+Tia_2 <- Graphiques[["regression_lm_Tiahura"]]
+
+Maat_1 <- Graphiques[["plot_serie_Maatea"]]
+Maat_2 <- Graphiques[["regression_lm_Maatea"]]
+
+Motu_1 <- Graphiques[["plot_serie_Motu Ahi"]]
+Motu_2 <- Graphiques[["regression_lm_Motu Ahi"]]
+
+Teta_1 <- Graphiques[["plot_serie_Tetaiuo"]]
+Teta_2 <- Graphiques[["regression_lm_Tetaiuo"]]
+
+Aroa_1 <- Graphiques[["plot_serie_Aroa"]]
+Aroa_2 <- Graphiques[["regression_lm_Aroa"]]
+
+Piha_1 <- Graphiques[["plot_serie_Pihaena"]]
+Piha_2 <- Graphiques[["regression_lm_Pihaena"]]
+
+Taot_1 <- Graphiques[["plot_serie_Taotaha"]]
+Taot_2 <- Graphiques[["regression_lm_Taotaha"]]
+
+Temae_1 <- Graphiques[["plot_serie_Temae"]]
+Temae_2 <- Graphiques[["regression_lm_Temae"]]
+
+E2B_1 <- Graphiques[["plot_serie_Entre 2 baies"]]
+E2B_2 <- Graphiques[["regression_lm_Entre 2 baies"]]
+
+North_Coast <- Tia_1 + Tia_2 + E2B_1 + E2B_2 + Piha_1 + Piha_2 + Aroa_1 + Aroa_2 +plot_layout(ncol=2) + plot_annotation(title="Côte Nord")
+ggsave(filename = paste0("Côte Nord", ".png"), plot = North_Coast, width = 7, height = 10, dpi = 300)
+
+West_Coast <- Gen_1 + Gen_2 + Teta_1 + Teta_2 + Taot_1 + Taot_2 + Haa_1 + Haa_2 +plot_layout(ncol=2) + plot_annotation(title="Côte Ouest")
+ggsave(filename = paste0("Côte Ouest", ".png"), plot = West_Coast, width = 7, height = 10, dpi = 300)
+
+East_Coast <- Temae_1 + Temae_2 + Motu_1 + Motu_2 + Afa_1 + Afa_2 + Maat_1 + Maat_2 + plot_layout(ncol=2) + plot_annotation(title="Côte Est")
+ggsave(filename = paste0("Côte Est", ".png"), plot = East_Coast, width = 7, height = 10, dpi = 300)
+
+```
+
+##3.4. Clustering of sites - Kmeans
+
+```{r}
+
+summary_sites <- unique(summary_sites) # Pour enlever les doublons des lignes qui sont identiques et n'avoir qu'une seule ligne par marine.area
+summary_sites <- na.omit(summary_sites)
+rownames(summary_sites) <- summary_sites$marine.area
+
+data_clustering <- summary_sites %>% select(-c(Slope, Intercept, R2))
+
+data_clustering <- scale(data_clustering) # Remplacer avec le bon jeu de données
+dist <- dist(data_clustering[, -1], method="euclidian")
+
+# Dendogramme et visualisation
+hc <- hclust(dist, method = "ward.D2")
+plot(hc, labels = data_clustering$marine.area, main = "Dendrogramme des sites")
+
+# 2 méthodes de calcul du nombre de cluster 
+
+fviz_nbclust(data_clustering, kmeans, method = "wss") +
+  geom_vline(xintercept = 3, linetype = 2)+
+  labs(subtitle = "Elbow method") 
+
+# Couper l'arbre en k clusters
+k <- 2  # Nombre de clusters (à ajuster selon vos données)
+clusters <- cutree(hc, k = k)
+data_clustering$Cluster <- as.factor(clusters)
+
+# Visualisation des clusters avec ggplot2
+ggplot(data_clustering, aes(x = Cluster, y = Mean_CV, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition des réponses par cluster") +
+  theme_minimal()
+
+# Calculer les moyennes des réponses par cluster
+cluster_summary <- data_clustering %>%
+  group_by(Cluster) %>%
+  summarise(
+    CV_mean = mean(Mean_CV),
+    Phi_mean = mean(Mean_Phi),
+    CV_var = sd(Var_CV),
+    Phi_var = sd(Var_Phi)
+  )
+
+print(cluster_summary)
+
+ggplot(data_clustering, aes(x = Cluster, y = mean_CV, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition de CV par cluster")
+
+ggplot(data_clustering, aes(x = Cluster, y = mean_Phi, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition de la synchronie par cluster")
+
+km_out = kmeans(data_clustering, centers =2, nstart=20)
+km_out$cluster
+
+## DEBUT CODE CLAIRE ! 
+
+
+# Calculer une matrice de distance Euclidienne
+dist_species <- dist(data_summary[, -1], method = "euclidean")  # Exclure la colonne Species
+
+# Classification hiérarchique
+hc <- hclust(dist_species, method = "ward.D2")
+
+# Visualisation du dendrogramme
+plot(hc, labels = data_summary$Species, main = "Dendrogramme des espèces")
+
+# Couper l'arbre en k clusters
+k <- 4  # Nombre de clusters (à ajuster selon vos données)
+clusters <- cutree(hc, k = k)
+data_summary$Cluster <- as.factor(clusters)
+
+# Visualisation des clusters avec ggplot2
+ggplot(data_summary, aes(x = Cluster, y = Bleaching, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition des réponses par cluster") +
+  theme_minimal()
+
+# Calculer les moyennes des réponses par cluster
+cluster_summary <- data_summary %>%
+  group_by(Cluster) %>%
+  summarise(
+    Bleaching_mean = mean(Bleaching),
+    Recovered_mean = mean(Recovered_bleaching),
+    Dead_bleaching_mean = mean(Dead_bleaching),
+    Other_death_mean = mean(Other_death),
+    Paled_mean = mean(Paled),
+    Resistant_mean=mean(Resistant)
+  )
+
+ggplot(data_clustering, aes(x = Cluster, y = Bleaching, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition du blanchissement par cluster")
+
+ggplot(data_clustering, aes(x = Cluster, y = Survived, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition de la survie par cluster")
+
+# Afficher les moyennes
+print(cluster_summary)
+
+# Visualisation avec des barplots
+ggplot(data_summary, aes(x = Cluster, y = Bleaching, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition du blanchissement par cluster")
+
+ggplot(data_summary, aes(x = Cluster, y = Survived, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition de la survie par cluster")
+
+
+
+## ------ FIN CLAIRE 
+
+fviz_cluster(km_out, data_clustering, ellipse.type = "norm") 
+
+hull_CC=CC_NMDS_coordinates%>% 
+  group_by(Treatment) %>% 
+  slice(chull(Dim1,Dim2))
+
+CC_NMDS_coordinates %>% ggplot() +
+  geom_point(aes(x = MDS1, y = MDS2, color = Treatment), show.legend = F,alpha=0.2,size=0) +
+  geom_label_repel(aes(x = MDS1, y = MDS2, color = Treatment,label=Species),size=2)+
+  geom_polygon(data = hull_CC_NMDS, aes(x = MDS1, y = MDS2, fill = Treatment), alpha = 0.4, color = NA, show.legend = T) +
+  geom_label(data = CC_NMDS_Species, aes(x = MDS1, y = MDS2, label = Species), size = 2, alpha = .75) +
+  #scale_x_continuous(name ="nMDS 1",expand=c(0,0),limits=c(-1.7,2.5)) +
+
+
+
+dist_sites <- dist(data_clustering[, -1], method = "euclidean")
+hc <- hclust(data_clustering, method = "ward.D2")
+
+# On passe ensuite vraiment au clustering par kmeans --> fonction kmeans(). 
+
+fviz_nbclust(data_clustering, kmeans, method = "wss") + 
+  ggtitle("Méthode du coude pour choisir K")
+
+set.seed(123)  # Pour reproductibilité
+km_res <- kmeans(data_clustering, centers = 3, nstart = 25)
+
+summary_sites$cluster <- as.factor(km_res$Cluster)
+
+ggplot(summary_sites, aes(x = Mean_CV, y = Mean_Phi, color = cluster, label = rownames(summary_sites))) +
+  geom_point(size = 4) +
+  geom_text(vjust = 1.5, hjust = 0.5) +
+  theme_minimal() +
+  labs(title = "Clustering des sites (K-means)")
+
+pca_res <- PCA(data_clustering, scale.unit = TRUE, graph = FALSE)
+pca_res
+
+Factoshiny(pca_res)
+
+
+# Graphique de l'ACP avec les clusters et les noms des sites
+fviz_pca_ind(pca_res, geom = "point", col.ind = summary_sites$cluster, 
+             palette = "jco", habillmage=summary_sites$Cluster, ellipse.type="t", label="ind", repel=TRUE)+
+  ggtitle("ACP des sites avec clustering K-means")
+
+pca_plot <- fviz_pca_ind(pca_res, 
+                          geom = "point", 
+                          col.ind = summary_sites$Cluster, 
+                          palette = "jco", 
+                          addEllipses = TRUE, 
+                          ellipse.type = "t", 
+                          label = "none") +  # Désactiver les labels de factoextra
+
+  geom_text_repel(aes(label = rownames(summary_sites)), size = 5) +  # Ajouter les labels manuellement
+  ggtitle("ACP des sites avec clustering K-means")
+
+print(pca_plot)
+
+
+
+# Affichage du dendrogramme (clustering hiérarchique avec noms des sites)
+hc_res <- hclust(dist(data_clustering), method = "ward.D2")
+fviz_dend(hc_res, k = 3, cex = 0.7, k_colors = c("red", "blue", "green"),
+          rect = TRUE, rect_border = "black", rect_fill = TRUE, 
+          labels = rownames(data_clustering)) +  # Ajoute les noms des sites
+  ggtitle("Dendrogramme des sites")
+
+fviz_pca_ind(pca_res, geom = "point", col.ind = summary_sites$Cluster,
+             palette = "jco", addEllipses = FALSE, label = "ind", repel = TRUE) +
+  ggtitle("ACP des sites avec clustering K-means (sans ellipses)")
+
+table(summary_sites$Cluster)
+
+
+
+
+# Ci-dessous: code des différentes méthodes pour observer déterminer le nombre de clusters 
+
+# Elbow method - l'une des 3 méthodes pour faire le choix du nombre de clusters 
+fviz_nbclust(data_clustering, kmeans, method = "wss") +
+  geom_vline(xintercept = 3, linetype = 2)+
+  labs(subtitle = "Elbow method") 
+
+# Silhouette method
+fviz_nbclust(data_clustering, kmeans, method = "silhouette")+
+  labs(subtitle = "Silhouette method") 
+
+# Gap statistic
+# nboot = 50 to keep the function speedy.
+# recommended value: nboot= 500 for your analysis.
+# Use verbose = FALSE to hide computing progression.
+set.seed(123)
+fviz_nbclust(data_clustering, kmeans, nstart = 25, method = "gap_stat", nboot = 50)+
+  labs(subtitle = "Gap statistic method") 
+
+# Les 3 méthodes n'emmène pas forcément aux mêmes résultats, on peut faire tourner les trois méthodes et garder le nombre de clusters qui ressort le plus 
+
+# Visualisation: 
+
+# Les lignes ci-dessous permettent de viosualiser la relation entre les clusters et chacune des variables utilisées pour les construire avec la méthode des kmeans 
+km.out2=kmeans(data_clustering,centers=3,nstart =20)
+pairs(data_clustering, col=c(1:2)[km.out2$cluster]) 
+
+# Il est également possible de représenter les clusters sur un plan cad selon 2 dimensions avec la fonction ci-dessous. Le plan est celui d'une ACP réalisée en amont de la représentation.
+fviz_cluster(km_out, data_clustering, ellipse.type = "norm") 
+
+```
+
+##3.5. Clustering of sites - ACP
+
+```{r}
+
+# Réalisation d'une ACP (visualisation du clustering mais analyse également plus précise)
+
+# Installer les packages nécessaires si ce n'est pas encore fait
+install.packages("FactoMineR")
+install.packages("factoextra")
+install.packages("explor")
+
+# Charger les packages
+library(FactoMineR)
+library(factoextra)
+library(explor)
+
+
+# Faire une ACP sur les variables numériques
+res_pca <- PCA(summary_sites[, 2:5], graph = FALSE)
+
+# Générer la page HTML interactive
+explor(res_pca)
+
+```
+
+###Exemple clustering Claire (ChatGPT)
+
+```{r Clustering based on response in Control}
+data_control <- subset(data_ordination_status, Treatment == "Control")
+
+data_summary=data_control %>%
+  group_by(Species) %>%
+  summarise(across(c(Bleaching, Dead_bleaching, Other_death,Paled,Resistant), mean))
+
+# Calculer une matrice de distance Euclidienne
+dist_species <- dist(data_summary[, -1], method = "euclidean")  # Exclure la colonne Species
+
+# Classification hiérarchique
+hc <- hclust(dist_species, method = "ward.D2")
+
+# Visualisation du dendrogramme
+plot(hc, labels = data_summary$Species, main = "Dendrogramme des espèces")
+
+# Couper l'arbre en k clusters
+k <- 4  # Nombre de clusters (à ajuster selon vos données)
+clusters <- cutree(hc, k = k)
+data_summary$Cluster <- as.factor(clusters)
+
+# Visualisation des clusters avec ggplot2
+ggplot(data_summary, aes(x = Cluster, y = Bleaching, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition des réponses par cluster") +
+  theme_minimal()
+
+# Calculer les moyennes des réponses par cluster
+cluster_summary <- data_summary %>%
+  group_by(Cluster) %>%
+  summarise(
+    Bleaching_mean = mean(Bleaching),
+    Recovered_mean = mean(Recovered_bleaching),
+    Dead_bleaching_mean = mean(Dead_bleaching),
+    Other_death_mean = mean(Other_death),
+    Paled_mean = mean(Paled),
+    Resistant_mean=mean(Resistant)
+  )
+
+# Afficher les moyennes
+print(cluster_summary)
+
+# Visualisation avec des barplots
+ggplot(data_summary, aes(x = Cluster, y = Bleaching, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition du blanchissement par cluster")
+
+ggplot(data_summary, aes(x = Cluster, y = Survived, fill = Cluster)) +
+  geom_boxplot() +
+  ggtitle("Répartition de la survie par cluster")
+```
+
+##3.6. Autres tests de modèles sur Phi et CV + analyses
+
+```{r, df initial = cover}
+# -------------------------------
+# 2) Modèle linéaire mixte (LMM) pour tester la variation temporelle de Φ et CV
+# -------------------------------
+
+# Ajouter Phi et CV aux données d'origine
+data <- data %>%
+  group_by(Site, Year) %>%
+  pivot_wider(names_from = Habitat, values_from = CoralCover) %>%
+  group_by(Site) %>%
+  mutate(
+    Phi = compute_phi(select(., -Year)),
+    CV = compute_cv(select(., -Year))
+  )
+
+# Modèle linéaire mixte (LMM) : Phi en fonction du temps (avec site comme effet aléatoire)
+lmm_phi <- lmer(Phi ~ Year + (1 | Site), data = data, REML = FALSE)
+summary(lmm_phi)
+
+# Modèle linéaire mixte (LMM) : CV en fonction du temps (avec site comme effet aléatoire)
+lmm_cv <- lmer(CV ~ Year + (1 | Site), data = data, REML = FALSE)
+summary(lmm_cv)
+
+# -------------------------------
+# 3) Régression major axis (MA regression) entre Phi et CV
+# -------------------------------
+ma_regression <- sma(Phi ~ CV, data = site_stats)
+summary(ma_regression)
+
+# -------------------------------
+# 4) PERMANOVA : Tester si la synchronie et la variabilité diffèrent entre sites
+# -------------------------------
+permanova_result <- adonis2(cbind(Phi, CV) ~ Site, data = site_stats, permutations = 999)
+print(permanova_result)
+
+## PERMANOVA for spatiotemporal variation in the coral community
+
+coral <- cover[, names(cover) %in% cor]
+str(coral)
+coral=cbind(cover[,c(1,4,5,6)],coral)
+
+env<-coral[(1:4)]
+corals<-coral[(5:23)]
+str(coral)
+coral_dummy<-coral[(5:23)]+1
+
+
+# This permanova takes a bit of time. Patience...CHANGER 999  par 99
+main_perm<-adonis2(coral_dummy ~ year * habitat, data = env, method = "bray", permutations = 50)
+
+##  Regression between stability (CV) and synchrony (phi)
+stability_across_clean <- na.omit(stability_across)
+# this is model II regression; we use major axis (MA) regression  (mettre aussi 99 ICI)
+phi_regression_II <- lmodel2(CV ~ phi, data=stability_across_clean, "relative", "relative", 50)
+phi_cor<-cor(stability_across_clean$CV,stability_across_clean$phi, method = "pearson")
+
+# -------------------------------
+# 5) Clustering des sites sur Phi, CV et R²
+# -------------------------------
+site_stats <- site_stats %>%
+  mutate(R2 = Phi / CV)  # Indicateur de stabilité
+
+# Standardiser les données pour le clustering
+clustering_scaled <- scale(site_stats[, -1])
+
+# K-means clustering (3 groupes)
+set.seed(123)
+kmeans_result <- kmeans(clustering_scaled, centers = 3)
+
+# Ajouter les groupes de cluster
+site_stats$Cluster <- as.factor(kmeans_result$cluster)
+
+# Visualiser les clusters
+fviz_cluster(kmeans_result, data = clustering_scaled, geom = "point") +
+  labs(title = "Clustering des sites selon Phi, CV et R²")
+
+# -------------------------------
+# 6) Synchrony et CV sur un seul habitat à travers tous les sites
+# -------------------------------
+
+# Sélectionner un habitat (ex : Fore Reef)
+habitat_data <- data %>%
+  filter(!is.na(Fore)) %>%
+  select(Year, Site, Fore) %>%
+  pivot_wider(names_from = Site, values_from = Fore)
+
+# Calculer synchrony et CV entre sites pour Fore Reef
+phi_habitat <- compute_phi(select(habitat_data, -Year))
+cv_habitat <- compute_cv(select(habitat_data, -Year))
+
+# Modèle linéaire pour tester la tendance temporelle de synchrony sur Fore Reef
+lm_phi_habitat <- lm(phi_habitat ~ Year, data = habitat_data)
+summary(lm_phi_habitat)
+
+# Résultats
+cat("Synchrony (Phi) across sites for Fore Reef: ", round(phi_habitat, 3), "\n")
+cat("CV across sites for Fore Reef: ", round(cv_habitat, 3), "\n")
+
+```
+
+## 3.7. Test avec un seul site : Pihaena (3 habitats poolés) --\> vérification que le script fonctionne bien !
+
+```{r, df initial = coral.pe}
+
+cor <- c("Acanthastrea", "Acropora", "Astrea", "Astreopora", "CorNonId", "Coscinaraea",
+         "Cyphastrea", "Dipsastrea", "Fungia", "Gardineroseris", "Goniastrea",
+         "Herpolitha", "Leptastrea", "Leptoseris", "Lobophyllia", "Millepora",
+         "Montipora", "Napopora", "Pavona", "Pocillopora", "Phymastrea",
+         "Porites", "Psammocora")
+
+df_pihaena <- cover %>%  
+  filter(marine.area == "Pihaena")%>% 
+  filter(season =="Mar")%>% 
+  mutate(across(-c(year, season, date, habitat, marine.area, transect), ~ .x * 100))
+
+df_pihaena[is.na(df_pihaena)] <- 0 # Remplace tous les NA par des 0
+
+df_pihaena_coral <- df_pihaena[,names (df_pihaena)%in% cor]
+df_pihaena<- cbind(df_pihaena[,1:6], df_pihaena_coral) %>% as.data.frame()
+  
+# Agréger les données par année et habitat
+df_red_pihaena <- df_pihaena %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+  
+df_red_pihaena$season <- NULL 
+df_red_pihaena$date <- NULL
+df_red_pihaena$transect <- NULL 
+  
+df_red_pihaena <- data.frame(df_red_pihaena)
+
+# Calculer la somme des recouvrements coralliens(pour une année et un habitat)
+site_sums <- df_red_pihaena %>%
+  mutate(sum = select(., 4:24) %>%
+          rowSums(na.rm = TRUE))
+  
+Tot_sums <- site_sums
+
+# Summarize to single replicate per year 
+
+Pihaena_summarized <- Tot_sums %>%
+  group_by(year)%>%
+  summarise_all(mean, na.rm=TRUE)
+  
+# Calcul de Phi et CV
+
+# Step 1: Calculate mean for each species, replicate and total 
+
+mean_across_pi <- rollapply(Tot_sums[c(4:25)], 6, mean, by=3, fill=NA, na.rm = TRUE)
+mean_across_pi <- cbind(Tot_sums[c(1:3)], mean_across_pi)
+  
+var_across_pi <- rollapply(Tot_sums[c(4:25)], 6, var, by=3, fill=NA, na.rm = TRUE)
+var_across_pi <- cbind(Tot_sums[c(1:3)], var_across_pi)
+  
+mean_across_2_pi <- mean_across_pi[rowSums(is.na(mean_across_pi[c(4:25)])) != ncol(mean_across_pi[c(4:25)]), ]
+var_across_2_pi <- var_across_pi[rowSums(is.na(var_across_pi[c(4:25)])) != ncol(var_across_pi[c(4:25)]), ]
+  
+# Calcul de la synchronie (Phi)
+sqr_var_across_pi <- sqrt(var_across_2_pi[c(4:25)]) 
+rho_across_pi <- sqr_var_across_pi %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+  
+  rho_across_V2_pi <- rho_across_pi$rho^2 
+  com_variance_across_pi <- var_across_2_pi$sum  
+  phi_across_pi <- data.frame(com_variance_across_pi / rho_across_V2_pi)
+  
+  # Résultat pour synchronie
+  phi_result_pi <- bind_cols(mean_across_2_pi[c(1:2)], phi_across_pi)
+  names(phi_result_pi) <- c("year", "marine.area", "phi")
+  
+  # Graphique intermédiaire: 
+  
+  # Calcul de CV
+  sample_mean_across_pi <- mean_across_2_pi[-c(1:3,25)]
+  stnd_mean_across_pi <- sample_mean_across_pi / mean_across_2_pi$sum
+  
+  var_across_NA_pi <- na.omit(var_across_2_pi[c(4:24)])  
+  sample_mean_across_NA_pi <- na.omit(sample_mean_across_pi)
+  
+  stnd_var_across_pi <- sqrt(var_across_NA_pi) / sample_mean_across_NA_pi  
+  CV_across_pi <- stnd_mean_across_pi * stnd_var_across_pi  
+  
+  CV_com_across_pi <- CV_across_pi %>%  
+    mutate(ALL = select(., 1:21) %>%
+             rowSums(na.rm = TRUE))
+  
+  CV_across_main_pi <- sqrt(phi_across_pi) * (CV_com_across_pi$ALL)  
+  CV_across_final_pi <- bind_cols(var_across_2_pi[c(1:3)], CV_across_main_pi)  
+  names(CV_across_final_pi) <- c("year", "marine.area", "habitat", "CV")  
+  stability_across_pi <- merge(phi_result_pi, CV_across_final_pi)
+  
+  stability_across_long_pi<-stability_across_pi %>% 
+    tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+  
+  unique(stability_across_long_pi$year)
+  stability_across_long_pi$year <- as.numeric(as.character(stability_across_long_pi$year))
+  #stability_across_long_pi$year_plot <- stability_across_long_pi$year + 1
+  
+  stability_all_sites <- rbind(stability_all_sites, stability_across[, c("year", "marine.area", "phi", "CV")])
+  
+  # Premier graphique - série temporelle 
+  
+ couleurs_variables <- c("#fc9272","#6baed6")
+    
+    Graph_1 <- ggplot(stability_across_long_pi, aes(x = year, y=value, color=measures)) +
+      annotate("rect", xmin = 2006, xmax = 2010, ymin = -Inf, ymax = Inf,
+           fill = "#f0f0f0", alpha = 1) +
+        annotate("segment", x = 2006.3, xend = 2009.7, y = 1.3, yend = 1.3,
+           arrow = arrow(length = unit(0.2, "cm")), 
+           color = "#636363", size = 0.4) +
+      annotate("text", x = 2007.5, y = 1.35, label = "Taramea", 
+           hjust = 0, color = "#636363", size = 4, fontface = "italic") +
+      geom_vline(xintercept = 2010, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8) +
+      annotate("text", x = 2010.2, y = 1.35, label = "Cyclone", 
+           hjust = 0, color = "#636363", size = 4, fontface = "bold") +
+      geom_vline(xintercept = 2019, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8)+
+      annotate("text", x = 2019.2, y = 1.35, label = "Bleaching", 
+           hjust = 0, color = "#636363", size = 4, fontface = "bold") +
+      geom_hline(yintercept=0.5, linetype="dotted", "color"= "#343a40", size=1)+
+      geom_point(size = 2) +
+      geom_path() +
+      theme_bw() +
+      scale_x_continuous(breaks = seq(2006, 2024, by = 1), expand = c(0.0015, 0.0015)) +
+      scale_y_continuous(expand = c(0.002, 0.002),limits=c(0,1.5),breaks=seq(0,1.5,by=0.5)) +
+      labs(x = "Year", y = "Value") +
+      labs(title = i)+
+      theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.90, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.text= element_text(size=15, margin = margin(t = 3, unit = "pt")),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.border = element_rect(size = 1),
+        axis.title.x = element_text(face=2, size=15, color="black"),
+        axis.title.y=element_text(face=2, size=15, color="black"),
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")) + 
+      #scale_x_continuous(n.breaks = 14, limits = c(2006, 2024)) +
+      scale_color_manual(values = couleurs_variables)
+  
+  
+    Graphiques[[paste0("plot_serie_", i)]] <- Graph_1
+  
+  # 2ème graphique : Régression linéaire et graphique associée
+  
+  lm_model <- lm(CV ~ phi, data = stability_across)
+  
+  slope <- coef(lm_model)[2]
+  intercept <- coef(lm_model)[1]
+  R2 <- summary(lm_model)$r.squared
+  
+  mean_CV <- mean(stability_across$CV, na.rm = TRUE)
+  mean_Phi <- mean(stability_across$phi, na.rm = TRUE)
+  
+  summary_sites <- rbind(summary_sites, data.frame(marine.area = i, Slope = slope, R2 = R2, Mean_CV = mean_CV, Mean_Phi = mean_Phi))
+  
+  equation_lm <- bquote(atop(CV == .(round(slope, 2)) * phi + .(round(intercept, 2)),
+                              R^2 == .(round(R2, 3))))
+  
+  x_pos <- min(stability_across$phi) + 0.25 * (max(stability_across$phi) - min(stability_across$phi))
+  y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+  
+  Graph_2 <-ggplot(stability_across, aes(x= phi, y = CV)) +
+    geom_point(size = 3) +
+    geom_smooth(method="lm", se=TRUE, color = "#ee9b00", fill= "#e9d8a6")+
+    annotate("text", x=x_pos, y=y_pos, label=equation_lm, size=4, color="#2b2d42")+
+    labs(x = expression(phi), y = "CV") +
+    theme_bw() +
+    labs(title=paste0("Régression linéaire - ", i))+
+    theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="black"),
+          axis.title.y=element_text(face=2, size=8, color="black"),
+          title=element_text(face=2, size=8, color="black"))
+  
+  Graphiques[[paste0("regression_lm_", i)]] <- Graph_2
+  
+  ggsave(filename = paste0("plot_serie_", i, ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+  ggsave(filename = paste0("regression_", i, ".png"), plot = Graph_2, width=5, height=5, dpi = 300)
+
+```
+
+#4. Phi and CV for each habitats (12 sites included)
+
+##4.1. Example - Outer slope
+
+```{r, df initial = coral.pe}
+
+cov.pe<-subset(cover,habitat=="Outer slope")
+coral.pe <- cov.pe[, names(cov.pe) %in% cor]
+coral.pe=cbind(cov.pe[,1:6],coral.pe)
+
+df_outer <- coral.pe %>% 
+  filter(season == "Mar")
+
+df_outer[is.na(df_outer)] <- 0 # Remplace tous les NA par des 0
+df_outer$transect <- as.character (df_outer$transect)
+
+# Partie rajoutée pour sélectionner seulement certains sites - 3 groupes 
+# Côte Nord: Tiahura, E2B, Pihaena, Aroa
+# Cote Est: Temae, Motu Ahi, Afareaitu, Maatea
+# Côte Ouest : Gendron, Tetaiuo, Taotaha, Haapiti
+
+# Agréger les données par année et habitat
+df_outer2 <- df_outer %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+
+df_outer2$season <- NULL
+df_outer2$date <- NULL
+df_outer2$transect <- NULL
+
+df_outer2 <- data.frame(df_outer2)
+
+#df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor] # Ligne inutile car ce trie a déjà été fait plus haut pour obtenir coral.pe
+# coral_habtat<- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame() #Ligne inutile également puisqu'elle ne sert qu'avec la ligne précédente
+
+# Calculer la somme des recouvrements coralliens
+outer_sums <- df_outer2 %>%
+  mutate(sum = select(., 4:24) %>%
+           rowSums(na.rm = TRUE))
+
+Tot_outer <- outer_sums %>% 
+  filter(year >= 2005) # On pourrait supprimer cette ligne car il n'y a que des dates après 2005.
+
+
+# On commence ensuite le calcul de Phi et CV --> ATTENTION: il faut changer le roulement de rollapply qui est dépendant du nombre de ligne que l'on souhaite aggréger
+
+mean_across_outer <- rollapply(Tot_outer[c(4:25)], 24, mean, by=12, fill=NA, na.rm = TRUE)
+mean_across_outer <- cbind(Tot_outer[c(1:3)], mean_across_outer)
+
+var_across_outer <- rollapply(Tot_outer[c(4:25)], 24, var, by=12, fill=NA, na.rm = TRUE)
+var_across_outer <- cbind(Tot_outer[c(1:3)], var_across_outer)
+
+mean_across_outer2 <- mean_across_outer[rowSums(is.na(mean_across_outer[c(4:25)])) != ncol(mean_across_outer[c(4:25)]), ] # On supprime toutes les lignes inutiles après le calcule des moyennes 
+var_across_outer2 <- var_across_outer[rowSums(is.na(var_across_outer[c(4:25)])) != ncol(var_across_outer[c(4:25)]), ] # On fait de même dans le tableau de données des variances 
+
+# Calcul de la synchronie (Phi)
+sqr_var_across_outer <- sqrt(var_across_outer2[c(4:25)]) 
+rho_across_outer <- sqr_var_across_outer %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+
+rho_across_outer2 <- rho_across_outer$rho^2 
+com_variance_across_outer <- var_across_outer2$sum
+phi_across_outer <- data.frame(com_variance_across_outer / rho_across_outer2)
+
+# Résultat pour synchronie
+phi_result_outer <- bind_cols(mean_across_outer2[c(1:2)], phi_across_outer)
+names(phi_result_outer) <- c("year", "marine.area", "phi") # Tableau de résultats de Phi pour Outer slope, les 12 sites confondus 
+
+# Calcul de CV 
+
+sample_mean_across_outer <- mean_across_outer2[-c(1:3,25)]
+stnd_mean_across_outer <- sample_mean_across_outer / mean_across_outer2$sum
+
+var_across_outerNA <- na.omit(var_across_outer2[c(4:24)])
+sample_mean_across_outerNA <- na.omit(sample_mean_across_outer)
+
+stnd_var_across_outer <- sqrt(var_across_outerNA) / sample_mean_across_outerNA  
+CV_across_outer <- stnd_mean_across_outer * stnd_var_across_outer  
+
+CV_com_across_outer <- CV_across_outer %>%  
+  mutate(ALL = select(., 1:21) %>%
+           rowSums(na.rm = TRUE))
+
+CV_across_main_outer <- sqrt(phi_across_outer) * (CV_com_across_outer$ALL)  
+CV_across_final_outer <- bind_cols(var_across_outer2[c(1:3)], CV_across_main_outer)  
+names(CV_across_final_outer) <- c("year", "marine.area", "habitat", "CV")  
+stability_across_outer <- merge(phi_result_outer, CV_across_final_outer)
+
+stability_across_long_outer<-stability_across_outer %>% 
+  tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+
+unique(stability_across_long_outer$year)
+stability_across_long_outer$year <- as.numeric(as.character(stability_across_long_outer$year))
+#stability_across_long_outer$year_plot <- stability_across_long_outer$year + 1--> Inutile car non expliqué dans l'article de la Gump
+
+# Outer slope --> time serie CV and Phi between 2006 and 2024 ! 
+
+couleurs_habitat <- c("#c1121f","#219ebc")
+
+Graph_1_outer <- ggplot(stability_across_long_outer, aes(x = year, y=value, color=measures)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "Value") +
+  labs(title = "Outer slope")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.75, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2024)) +
+  scale_color_manual(values = couleurs_habitat)
+
+Graph_1_outer
+
+ggsave("Graph_1_outer.pdf", plot= Graph_1_outer, device="pdf", width=6, height=4 )
+
+# On se contente de la régression linéaire car dans l'article la régression Model II n'est en réalité par véritablement utilisé et ne présente pas davantage spécifique --> résultats très proches de la régression linéaire
+
+lm_model_outer <- lm(CV ~ phi, data = stability_across_outer)
+
+slope_outer <- coef(lm_model_outer)[2]
+intercept_outer <- coef(lm_model_outer)[1]
+R2_outer <- summary(lm_model_outer)$r.squared
+
+equation_lm_outer <- bquote(atop(CV == .(round(slope_outer, 2)) * phi + .(round(intercept_outer, 2)),
+                              R^2 == .(round(R2_outer, 3))))
+
+x_pos <- 0.2
+y_pos <- 0.7
+
+Graph_2_outer <-ggplot(stability_across_outer, aes(x= phi, y = CV)) + # On repart sur le jeu de données sans le pivot_longer
+  geom_point(size = 3) +
+  geom_smooth(method="lm", se=TRUE, color = "#ca6702", fill= "#ee9b00")+
+  annotate("text", x=x_pos, y=y_pos, label=equation_lm_outer, size=4,color="#2b2d42")+
+  labs(x = expression(phi), y = "CV") +
+  theme_bw() +
+  labs(title=paste0("Linear regression - ", "Outer slope"))+
+  theme(legend.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.title.x = element_text(face=2, size=10, color="black"),
+        axis.title.y=element_text(face=2, size=8, color="black"),
+        title=element_text(face=2, size=8, color="black"))
+
+Graph_2_outer
+
+ggsave("Graph_2_outer.pdf", plot= Graph_2_outer, device="pdf")
+
+```
+
+##4.2. Example - Fringing reef
+
+```{r, df initial = coral.fr}
+
+#Fringing reef
+cov.fr<-subset(cover,habitat=="Fringing reef")
+coral.fr=cov.fr[, names(cov.fr) %in% cor]
+coral.fr=cbind(cov.fr[,1:6],coral.fr)
+
+df_fr <- coral.fr %>% 
+  filter(season == "Mar")
+
+df_fr[is.na(df_fr)] <- 0 # Remplace tous les NA par des 0
+df_fr$transect <- as.character (df_fr$transect)
+
+# Agréger les données par année et habitat
+df_fr2 <- df_fr %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+
+df_fr2$season <- NULL
+df_fr2$date <- NULL
+df_fr2$transect <- NULL
+
+df_fr2 <- data.frame(df_fr2)
+
+#df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor] # Ligne inutile car ce trie a déjà été fait plus haut pour obtenir coral.pe
+# coral_habtat<- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame() #Ligne inutile également puisqu'elle ne sert qu'avec la ligne précédente
+
+# Calculer la somme des recouvrements coralliens
+fr_sums <- df_fr2 %>%
+  mutate(sum = select(., 4:24) %>%
+           rowSums(na.rm = TRUE))
+
+Tot_fr <- fr_sums %>% 
+  filter(year >= 2005) # On pourrait supprimer cette ligne car il n'y a que des dates après 2005.
+
+
+# On commence ensuite le calcul de Phi et CV --> ATTENTION: il faut changer le roulement de rollapply qui est dépendant du nombre de ligne que l'on souhaite aggréger
+
+mean_across_fr <- rollapply(Tot_fr[c(4:25)], 24, mean, by=12, fill=NA, na.rm = TRUE)
+mean_across_fr <- cbind(Tot_fr[c(1:3)], mean_across_fr)
+
+var_across_fr <- rollapply(Tot_fr[c(4:25)], 24, var, by=12, fill=NA, na.rm = TRUE)
+var_across_fr <- cbind(Tot_fr[c(1:3)], var_across_fr)
+
+mean_across_fr2 <- mean_across_fr[rowSums(is.na(mean_across_fr[c(4:25)])) != ncol(mean_across_fr[c(4:25)]), ] # On supprime toutes les lignes inutiles après le calcule des moyennes 
+var_across_fr2 <- var_across_fr[rowSums(is.na(var_across_fr[c(4:25)])) != ncol(var_across_fr[c(4:25)]), ] # On fait de même dans le tableau de données des variances 
+
+# Calcul de la synchronie (Phi)
+sqr_var_across_fr <- sqrt(var_across_fr2[c(4:25)]) 
+rho_across_fr <- sqr_var_across_fr %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+
+rho_across_fr2 <- rho_across_fr$rho^2 
+com_variance_across_fr <- var_across_fr2$sum
+phi_across_fr <- data.frame(com_variance_across_fr / rho_across_fr2)
+
+# Résultat pour synchronie
+phi_result_fr <- bind_cols(mean_across_fr2[c(1:2)], phi_across_fr)
+names(phi_result_fr) <- c("year", "marine.area", "phi") # Tableau de résultats de Phi pour Outer slope, les 12 sites confondus 
+
+# Calcul de CV 
+
+sample_mean_across_fr <- mean_across_fr2[-c(1:3,25)]
+stnd_mean_across_fr <- sample_mean_across_fr / mean_across_fr2$sum
+
+var_across_frNA <- na.omit(var_across_fr2[c(4:24)])
+sample_mean_across_frNA <- na.omit(sample_mean_across_fr)
+
+stnd_var_across_fr <- sqrt(var_across_frNA) / sample_mean_across_frNA  
+CV_across_fr <- stnd_mean_across_fr * stnd_var_across_fr  
+
+CV_com_across_fr <- CV_across_fr %>%  
+  mutate(ALL = select(., 1:21) %>%
+           rowSums(na.rm = TRUE))
+
+CV_across_main_fr <- sqrt(phi_across_fr) * (CV_com_across_fr$ALL)  
+CV_across_final_fr <- bind_cols(var_across_fr2[c(1:3)], CV_across_main_fr)  
+names(CV_across_final_fr) <- c("year", "marine.area", "habitat", "CV")  
+stability_across_fr <- merge(phi_result_fr, CV_across_final_fr)
+
+stability_across_long_fr<-stability_across_fr %>% 
+  tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+
+unique(stability_across_long_fr$year)
+stability_across_long_fr$year <- as.numeric(as.character(stability_across_long_fr$year))
+# stability_across_long_outer$year_plot <- stability_across_long_outer$year + 1--> Ligne qui rajoute n+1 pour le tracé des graphiques uniquement, pas vraiment d'explications concernant cet ajout donc on ne le met pas dans nos graphiques
+
+# Fringing reef --> time serie CV and Phi between 2005 and 2022 ! 
+
+couleurs_habitat <- c("#c1121f","#219ebc")
+
+Graph_1_fr <- ggplot(stability_across_long_fr, aes(x = year, y=value, color=measures)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "Value") +
+  labs(title = "Fringing reef")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.85, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2022)) +
+  scale_color_manual(values = couleurs_habitat)
+
+Graph_1_fr
+
+ggsave("Graph_1_fr.pdf", plot= Graph_1_fr, device="pdf", width=6, height=4 )
+
+# On se contente de la régression linéaire car dans l'article la régression Model II n'est en réalité par véritablement utilisé et ne présente pas davantage spécifique --> résultats très proches de la régression linéaire
+
+lm_model_fr <- lm(CV ~ phi, data = stability_across_fr)
+
+slope_fr <- coef(lm_model_fr)[2]
+intercept_fr <- coef(lm_model_fr)[1]
+R2_fr <- summary(lm_model_fr)$r.squared
+
+equation_lm_fr <- bquote(atop(CV == .(round(slope_fr, 2)) * phi + .(round(intercept_fr, 2)),
+                              R^2 == .(round(R2_fr, 3))))
+
+x_pos <- 0.15
+y_pos <- 0.7
+
+Graph_2_fr <-ggplot(stability_across_fr, aes(x= phi, y = CV)) + # On repart sur le jeu de données sans le pivot_longer
+  geom_point(size = 3) +
+  geom_smooth(method="lm", se=TRUE, color = "#ca6702", fill= "#ee9b00")+
+  annotate("text", x=x_pos, y=y_pos, label=equation_lm_fr, size=4,color="#2b2d42")+
+  labs(x = expression(phi), y = "CV") +
+  theme_bw() +
+  labs(title=paste0("Linear regression - ", "Fringing reef"))+
+  theme(legend.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.title.x = element_text(face=2, size=10, color="black"),
+        axis.title.y=element_text(face=2, size=8, color="black"),
+        title=element_text(face=2, size=8, color="black"))
+
+Graph_2_fr
+
+ggsave("Graph_2_fr.pdf", plot= Graph_2_fr, device="pdf")
+
+```
+
+##4.3. Example - Barrier reef
+
+```{r, df initial = coral.br}
+
+#Barrier 
+cov.br<-subset(cover,habitat=="Barrier reef")
+coral.br=cov.br[, names(cov.br) %in% cor]
+coral.br=cbind(cov.br[,1:6],coral.br)
+
+df_br <- coral.br %>% 
+  filter(season == "Mar")
+
+df_br[is.na(df_br)] <- 0 # Remplace tous les NA par des 0
+df_br$transect <- as.character (df_br$transect)
+
+# Agréger les données par année et habitat
+df_br2 <- df_br %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+
+df_br2$season <- NULL
+df_br2$date <- NULL
+df_br2$transect <- NULL
+
+df_br2 <- data.frame(df_br2)
+
+#df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor] # Ligne inutile car ce trie a déjà été fait plus haut pour obtenir coral.pe
+# coral_habtat<- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame() #Ligne inutile également puisqu'elle ne sert qu'avec la ligne précédente
+
+# Calculer la somme des recouvrements coralliens
+br_sums <- df_br2 %>%
+  mutate(sum = select(., 4:24) %>%
+           rowSums(na.rm = TRUE))
+
+Tot_br <- br_sums %>% 
+  filter(year >= 2005) # On pourrait supprimer cette ligne car il n'y a que des dates après 2005.
+
+
+# On commence ensuite le calcul de Phi et CV --> ATTENTION: il faut changer le roulement de rollapply qui est dépendant du nombre de ligne que l'on souhaite aggréger
+
+mean_across_br <- rollapply(Tot_br[c(4:25)], 24, mean, by=12, fill=NA, na.rm = TRUE)
+mean_across_br <- cbind(Tot_br[c(1:3)], mean_across_br)
+
+var_across_br <- rollapply(Tot_br[c(4:25)], 24, var, by=12, fill=NA, na.rm = TRUE)
+var_across_br <- cbind(Tot_br[c(1:3)], var_across_br)
+
+mean_across_br2 <- mean_across_br[rowSums(is.na(mean_across_br[c(4:25)])) != ncol(mean_across_br[c(4:25)]), ] # On supprime toutes les lignes inutiles après le calcule des moyennes 
+var_across_br2 <- var_across_br[rowSums(is.na(var_across_br[c(4:25)])) != ncol(var_across_br[c(4:25)]), ] # On fait de même dans le tableau de données des variances 
+
+# Calcul de la synchronie (Phi)
+sqr_var_across_br <- sqrt(var_across_br2[c(4:25)]) 
+rho_across_br <- sqr_var_across_br %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+
+rho_across_br2 <- rho_across_br$rho^2 
+com_variance_across_br <- var_across_br2$sum
+phi_across_br <- data.frame(com_variance_across_br / rho_across_br2)
+
+# Résultat pour synchronie
+phi_result_br <- bind_cols(mean_across_br2[c(1:2)], phi_across_br)
+names(phi_result_br) <- c("year", "marine.area", "phi") # Tableau de résultats de Phi pour Outer slope, les 12 sites confondus 
+
+# Calcul de CV 
+
+sample_mean_across_br <- mean_across_br2[-c(1:3,25)]
+stnd_mean_across_br <- sample_mean_across_br / mean_across_br2$sum
+
+var_across_brNA <- na.omit(var_across_br2[c(4:24)])
+sample_mean_across_brNA <- na.omit(sample_mean_across_br)
+
+stnd_var_across_br <- sqrt(var_across_brNA) / sample_mean_across_brNA  
+CV_across_br <- stnd_mean_across_br * stnd_var_across_br  
+
+CV_com_across_br <- CV_across_br %>%  
+  mutate(ALL = select(., 1:21) %>%
+           rowSums(na.rm = TRUE))
+
+CV_across_main_br <- sqrt(phi_across_br) * (CV_com_across_br$ALL)  
+CV_across_final_br <- bind_cols(var_across_br2[c(1:3)], CV_across_main_br)  
+names(CV_across_final_br) <- c("year", "marine.area", "habitat", "CV")  
+stability_across_br <- merge(phi_result_br, CV_across_final_br)
+
+stability_across_long_br<-stability_across_br %>% 
+  tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+
+unique(stability_across_long_br$year)
+stability_across_long_br$year <- as.numeric(as.character(stability_across_long_br$year))
+# stability_across_long_outer$year_plot <- stability_across_long_outer$year + 1--> De même que précédemment, ligne non justifiée donc on ne l'utilise pas ! 
+
+# Outer slope --> time serie CV and Phi between 2005 and 2022 ! 
+
+couleurs_habitat <- c("#c1121f","#219ebc")
+
+Graph_1_br <- ggplot(stability_across_long_br, aes(x = year, y=value, color=measures)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "Value") +
+  labs(title = "Barrier reef")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.85, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2022)) +
+  scale_color_manual(values = couleurs_habitat)
+
+Graph_1_br
+
+ggsave("Graph_1_br.pdf", plot= Graph_1_br, device="pdf", width=6, height=4)
+
+# On se contente de la régression linéaire car dans l'article la régression Model II n'est en réalité par véritablement utilisé et ne présente pas davantage spécifique --> résultats très proches de la régression linéaire
+
+lm_model_br <- lm(CV ~ phi, data = stability_across_br)
+
+slope_br <- coef(lm_model_br)[2]
+intercept_br <- coef(lm_model_br)[1]
+R2_br <- summary(lm_model_br)$r.squared
+
+equation_lm_br <- bquote(atop(CV == .(round(slope_br, 2)) * phi + .(round(intercept_br, 2)),
+                              R^2 == .(round(R2_br, 3))))
+
+x_pos <- 0.32
+y_pos <- 0.65
+
+Graph_2_br <-ggplot(stability_across_br, aes(x= phi, y = CV)) + # On repart sur le jeu de données sans le pivot_longer
+  geom_point(size = 3) +
+  geom_smooth(method="lm", se=TRUE, color = "#ca6702", fill= "#ee9b00")+
+  annotate("text", x=x_pos, y=y_pos, label=equation_lm_br, size=4,color="#2b2d42")+
+  labs(x = expression(phi), y = "CV") +
+  theme_bw() +
+  labs(title=paste0("Linear regression - ", "Barrier reef"))+
+  theme(legend.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.title.x = element_text(face=2, size=10, color="black"),
+        axis.title.y=element_text(face=2, size=8, color="black"),
+        title=element_text(face=2, size=8, color="black"))
+
+Graph_2_br
+
+ggsave("Graph_2_br.pdf", plot= Graph_2_br, device="pdf")
+
+```
+
+##4.4. Double "for" loop --\> 1 graph par habitat et par groupement de sites
+
+```{r, df initial = cover}
+
+Habitat <- c("Outer slope", "Fringing reef", "Barrier reef")
+North <- c("Entre 2 baies", "Pihaena", "Aroa")
+East <- c("Temae", "Motu Ahi", "Afareaitu", "Maatea")
+West <- c("Gendron", "Tetaiuo", "Taotaha", "Haapiti")
+Coast <- c(North, East, West)
+
+cor <- c("Acanthastrea", "Acropora", "Astrea", "Astreopora", "CorNonId", "Coscinaraea",
+         "Cyphastrea", "Dipsastrea", "Fungia", "Gardineroseris", "Goniastrea",
+         "Herpolitha", "Leptastrea", "Leptoseris", "Lobophyllia", "Millepora",
+         "Montipora", "Napopora", "Pavona", "Pocillopora", "Phymastrea",
+         "Porites", "Psammocora")
+
+Graphiques_2 <- list()
+Graphiques_3 <- list()
+summary_sites_North <- data.frame()
+summary_sites_West <- data.frame()
+summary_sites_East <- data.frame()
+
+# ATTENTION: FILTRER TOUTES LES DATES INITIALES : 2006 A 2023 POUR TOUT LE MONDE !!! 
+
+# NORTH COAST
+
+for (i in Habitat) {
+  
+  cov <- subset(cover, habitat==i)
+  coral <- cov[, names(cov) %in% cor]
+  coral = cbind(cov[,1:6],coral)
+  
+  df <- coral %>% 
+    filter (season =="Mar") %>% 
+    filter (marine.area %in% North)%>% 
+    filter(year>2005 & year <=2023)
+  
+  df[is.na(df)] <- 0
+  df$transect <- as.character (df$transect)
+  
+  df_2 <- df %>% 
+    group_by(year, marine.area, habitat) %>%  
+    dplyr::summarise_all(mean, na.rm=TRUE)
+    
+    df_2$season <- NULL
+    df_2$date <- NULL
+    df_2$transect <- NULL
+    
+    df_2 <- data.frame(df_2)
+    
+    sums <- df_2 %>%
+      mutate(sum = select(., 4:24) %>%
+               rowSums(na.rm = TRUE))
+    
+    mean_across <- rollapply(sums[c(4:25)], 8, mean, by=4, fill=NA, na.rm = TRUE)
+    mean_across <- cbind(sums[c(1:3)], mean_across)
+    
+    var_across <- rollapply(sums[c(4:25)], 8, var, by=4, fill=NA, na.rm = TRUE)
+    var_across <- cbind(sums[c(1:3)], var_across)
+    
+    mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+    var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+    
+    # Calcul de la synchronie (Phi)
+    sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+    rho_across <- sqr_var_across %>%
+      mutate(rho = select(., 1:21) %>%
+               rowSums(na.rm = FALSE)) 
+    
+    rho_across_2 <- rho_across$rho^2 
+    com_variance_across <- var_across_2$sum
+    phi_across <- data.frame(com_variance_across / rho_across_2)
+    
+    # Résultat pour synchronie
+    phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+    names(phi_result) <- c("year", "marine.area", "phi")
+    
+    # Calcul de CV 
+    sample_mean_across <- mean_across_2[-c(1:3,25)]
+    stnd_mean_across <- sample_mean_across / mean_across_2$sum
+    
+    var_across_NA <- na.omit(var_across_2[c(4:24)])
+    sample_mean_across_NA <- na.omit(sample_mean_across)
+    
+    stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+    CV_across <- stnd_mean_across * stnd_var_across
+    
+    CV_com_across <- CV_across %>%  
+      mutate(ALL = select(., 1:21) %>%
+               rowSums(na.rm = TRUE))
+  
+    CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+    CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+    names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+    stability_across <- merge(phi_result, CV_across_final)
+    
+    stability_across_long<-stability_across %>% 
+      tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+    
+    unique(stability_across_long$year)
+    stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+    
+    summary_sites_North <- rbind(summary_sites_North, stability_across_long)
+    
+    # Graphique 1 - Time series 
+     couleurs_variables <- c("#fc9272","#6baed6")
+    
+    Graph_1 <- ggplot(stability_across_long, aes(x = year, y=value, color=measures)) +
+      annotate("rect", xmin = 2006, xmax = 2010, ymin = -Inf, ymax = Inf,
+           fill = "#f0f0f0", alpha = 1) +
+        annotate("segment", x = 2006.3, xend = 2009.7, y = 1.3, yend = 1.3,
+           arrow = arrow(length = unit(0.2, "cm")), 
+           color = "#636363", size = 0.4) +
+      annotate("text", x = 2006.5, y = 1.35, label = "Taramea", 
+           hjust = 0, color = "#636363", size = 3, fontface = "italic") +
+      geom_vline(xintercept = 2010, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8) +
+      annotate("text", x = 2010.2, y = 1.35, label = "Cyclone", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_vline(xintercept = 2019, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8)+
+      annotate("text", x = 2019.2, y = 1.35, label = "Bleaching", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_hline(yintercept=0.5, linetype="dotted", "color"= "#343a40", size=1)+
+      geom_point(size = 2) +
+      geom_path() +
+      theme_bw() +
+      #scale_x_continuous(breaks = seq(2006, 2023, by = 2), expand = c(0.0015, 0.0015)) +
+      scale_y_continuous(expand = c(0.002, 0.002),limits=c(0,1.5),breaks=seq(0,1.5,by=0.5)) +
+      labs(x = "Year", y = "Value") +
+      labs(title = i)+
+      theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.90, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.text= element_text(size=15, margin = margin(t = 3, unit = "pt")),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 45, hjust = 1, size=8),
+        panel.border = element_rect(size = 1),
+        axis.title.x = element_text(face=2, size=15, color="black"),
+        axis.title.y=element_text(face=2, size=15, color="black"),
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")) + 
+      scale_x_continuous(n.breaks = 14, limits = c(2006, 2023)) +
+      scale_color_manual(values = couleurs_variables)
+    
+    Graphiques_2[[paste0("plot_serie_", i, "North")]] <- Graph_1
+    
+    # Deuxième graphique 
+    
+    lm_model <- lm(CV ~ phi, data = stability_across)
+    
+    slope <- coef(lm_model)[2]
+    intercept <- coef(lm_model)[1]
+    R2 <- summary(lm_model)$r.squared
+    
+    equation_lm <- bquote(atop(CV == .(round(slope, 2)) * phi + .(round(intercept, 2)),
+                              R^2 == .(round(R2, 3))))
+    x_pos <- min(stability_across$phi) + 0.25 * (max(stability_across$phi) - min(stability_across$phi))
+    y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+
+    Graph_lm <-ggplot(stability_across, aes(x= phi, y = CV)) +
+      geom_smooth(method="lm", se=TRUE,color = "#6096ba", fill= "#a3cef1")+
+      annotate("text", x=x_pos, y=y_pos, label=equation_lm, size=4, color="#2b2d42")+
+      geom_point(size = 2.5, color="#343a40") +
+      labs(x = expression(phi), y = "CV") +
+      theme_bw() +
+      labs(title=paste0("Régression linéaire - ", i))+
+      theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="#343a40"),
+          axis.title.y=element_text(face=2, size=8, color="#343a40"),
+          title=element_text(face=2, size=8, color="#343a40"))
+    
+    Graphiques_3[[paste0("regression_", i, "North")]] <- Graph_lm
+    ggsave(filename = paste0("regression_", i, "North ",".png"), plot = Graph_lm, width=5, height=5, dpi = 300)
+    
+    ggsave(filename = paste0("plot_serie_", i, "North", ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+
+}
+
+summary_sites_North_final <- summary_sites_North %>%
+  filter (year > 2005 & year <2023)%>%
+  select(- marine.area) %>%
+  mutate(Coast = "North")
+
+
+
+# --------------------
+
+# WEST COAST 
+
+for (i in Habitat) {
+  
+  cov <- subset(cover, habitat==i)
+  coral <- cov[, names(cov) %in% cor]
+  coral = cbind(cov[,1:6],coral)
+  
+  df <- coral %>% 
+    filter (season =="Mar") %>% 
+    filter (marine.area %in% West)%>% 
+    filter(year>2005 & year <=2023)
+  
+  df[is.na(df)] <- 0
+  df$transect <- as.character (df$transect)
+  
+  df_2 <- df %>% 
+    group_by(year, marine.area, habitat) %>%  
+    dplyr::summarise_all(mean, na.rm=TRUE)
+    
+    df_2$season <- NULL
+    df_2$date <- NULL
+    df_2$transect <- NULL
+    
+    df_2 <- data.frame(df_2)
+    
+    sums <- df_2 %>%
+      mutate(sum = select(., 4:24) %>%
+               rowSums(na.rm = TRUE))
+    
+    mean_across <- rollapply(sums[c(4:25)], 8, mean, by=4, fill=NA, na.rm = TRUE)
+    mean_across <- cbind(sums[c(1:3)], mean_across)
+    
+    var_across <- rollapply(sums[c(4:25)], 8, var, by=4, fill=NA, na.rm = TRUE)
+    var_across <- cbind(sums[c(1:3)], var_across)
+    
+    mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+    var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+    
+    # Calcul de la synchronie (Phi)
+    sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+    rho_across <- sqr_var_across %>%
+      mutate(rho = select(., 1:21) %>%
+               rowSums(na.rm = FALSE)) 
+    
+    rho_across_2 <- rho_across$rho^2 
+    com_variance_across <- var_across_2$sum
+    phi_across <- data.frame(com_variance_across / rho_across_2)
+    
+    # Résultat pour synchronie
+    phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+    names(phi_result) <- c("year", "marine.area", "phi")
+    
+    # Calcul de CV 
+    sample_mean_across <- mean_across_2[-c(1:3,25)]
+    stnd_mean_across <- sample_mean_across / mean_across_2$sum
+    
+    var_across_NA <- na.omit(var_across_2[c(4:24)])
+    sample_mean_across_NA <- na.omit(sample_mean_across)
+    
+    stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+    CV_across <- stnd_mean_across * stnd_var_across
+    
+    CV_com_across <- CV_across %>%  
+      mutate(ALL = select(., 1:21) %>%
+               rowSums(na.rm = TRUE))
+  
+    CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+    CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+    names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+    stability_across <- merge(phi_result, CV_across_final)
+    
+    stability_across_long<-stability_across %>% 
+      tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+    
+    unique(stability_across_long$year)
+    stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+    
+    summary_sites_West <- rbind(summary_sites_West, stability_across_long)
+    
+    # Graphique 1 - Time series 
+     couleurs_variables <- c("#fc9272","#6baed6")
+    
+    Graph_1 <- ggplot(stability_across_long, aes(x = year, y=value, color=measures)) +
+      annotate("rect", xmin = 2006, xmax = 2010, ymin = -Inf, ymax = Inf,
+           fill = "#f0f0f0", alpha = 1) +
+        annotate("segment", x = 2006.3, xend = 2009.7, y = 1.3, yend = 1.3,
+           arrow = arrow(length = unit(0.2, "cm")), 
+           color = "#636363", size = 0.4) +
+      annotate("text", x = 2006.5, y = 1.35, label = "Taramea", 
+           hjust = 0, color = "#636363", size = 3, fontface = "italic") +
+      geom_vline(xintercept = 2010, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8) +
+      annotate("text", x = 2010.2, y = 1.35, label = "Cyclone", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_vline(xintercept = 2019, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8)+
+      annotate("text", x = 2019.2, y = 1.35, label = "Bleaching", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_hline(yintercept=0.5, linetype="dotted", "color"= "#343a40", size=1)+
+      geom_point(size = 2) +
+      geom_path() +
+      theme_bw() +
+      #scale_x_continuous(breaks = seq(2006, 2023, by = 2), expand = c(0.0015, 0.0015)) +
+      scale_y_continuous(expand = c(0.002, 0.002),limits=c(0,1.5),breaks=seq(0,1.5,by=0.5)) +
+      labs(x = "Year", y = "Value") +
+      labs(title = i)+
+      theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.90, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.text= element_text(size=15, margin = margin(t = 3, unit = "pt")),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 45, hjust = 1, size=8),
+        panel.border = element_rect(size = 1),
+        axis.title.x = element_text(face=2, size=15, color="black"),
+        axis.title.y=element_text(face=2, size=15, color="black"),
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")) + 
+      scale_x_continuous(n.breaks = 14, limits = c(2006, 2023)) +
+      scale_color_manual(values = couleurs_variables)
+    
+    # Deuxième graphique 
+    
+    lm_model <- lm(CV ~ phi, data = stability_across)
+    
+    slope <- coef(lm_model)[2]
+    intercept <- coef(lm_model)[1]
+    R2 <- summary(lm_model)$r.squared
+    
+    equation_lm <- bquote(atop(CV == .(round(slope, 2)) * phi + .(round(intercept, 2)),
+                              R^2 == .(round(R2, 3))))
+    x_pos <- min(stability_across$phi) + 0.25 * (max(stability_across$phi) - min(stability_across$phi))
+    y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+
+    Graph_lm <-ggplot(stability_across, aes(x= phi, y = CV)) +
+      geom_smooth(method="lm", se=TRUE,color = "#6096ba", fill= "#a3cef1")+
+      annotate("text", x=x_pos, y=y_pos, label=equation_lm, size=4, color="#2b2d42")+
+      geom_point(size = 2.5, color="#343a40") +
+      labs(x = expression(phi), y = "CV") +
+      theme_bw() +
+      labs(title=paste0("Régression linéaire - ", i))+
+      theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="#343a40"),
+          axis.title.y=element_text(face=2, size=8, color="#343a40"),
+          title=element_text(face=2, size=8, color="#343a40"))
+    
+    Graphiques_3[[paste0("regression_", i, "West")]] <- Graph_lm
+    ggsave(filename = paste0("regression_", i, "West ",".png"), plot = Graph_lm, width=5, height=5, dpi = 300)
+    
+    Graphiques_2[[paste0("plot_serie_", i, "West")]] <- Graph_1
+    
+    ggsave(filename = paste0("plot_serie_", i, "West", ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+
+}
+
+
+summary_sites_West_final <- summary_sites_West %>%
+  filter (year > 2005 & year <2023)%>%
+  select(- marine.area) %>%
+  mutate(Coast = "West")
+
+
+
+# -------------------
+
+
+# EAST COAST
+
+for (i in Habitat) {
+  
+  cov <- subset(cover, habitat==i)
+  coral <- cov[, names(cov) %in% cor]
+  coral = cbind(cov[,1:6],coral)
+  
+  df <- coral %>% 
+    filter (season =="Mar") %>% 
+    filter (marine.area %in% East)%>% 
+    filter(year>2005 & year <=2023)
+  
+  df[is.na(df)] <- 0
+  df$transect <- as.character (df$transect)
+  
+  df_2 <- df %>% 
+    group_by(year, marine.area, habitat) %>%  
+    dplyr::summarise_all(mean, na.rm=TRUE)
+    
+    df_2$season <- NULL
+    df_2$date <- NULL
+    df_2$transect <- NULL
+    
+    df_2 <- data.frame(df_2)
+    
+    sums <- df_2 %>%
+      mutate(sum = select(., 4:24) %>%
+               rowSums(na.rm = TRUE))
+    
+    mean_across <- rollapply(sums[c(4:25)], 8, mean, by=4, fill=NA, na.rm = TRUE)
+    mean_across <- cbind(sums[c(1:3)], mean_across)
+    
+    var_across <- rollapply(sums[c(4:25)], 8, var, by=4, fill=NA, na.rm = TRUE)
+    var_across <- cbind(sums[c(1:3)], var_across)
+    
+    mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+    var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+    
+    # Calcul de la synchronie (Phi)
+    sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+    rho_across <- sqr_var_across %>%
+      mutate(rho = select(., 1:21) %>%
+               rowSums(na.rm = FALSE)) 
+    
+    rho_across_2 <- rho_across$rho^2 
+    com_variance_across <- var_across_2$sum
+    phi_across <- data.frame(com_variance_across / rho_across_2)
+    
+    # Résultat pour synchronie
+    phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+    names(phi_result) <- c("year", "marine.area", "phi")
+    
+    # Calcul de CV 
+    sample_mean_across <- mean_across_2[-c(1:3,25)]
+    stnd_mean_across <- sample_mean_across / mean_across_2$sum
+    
+    var_across_NA <- na.omit(var_across_2[c(4:24)])
+    sample_mean_across_NA <- na.omit(sample_mean_across)
+    
+    stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+    CV_across <- stnd_mean_across * stnd_var_across
+    
+    CV_com_across <- CV_across %>%  
+      mutate(ALL = select(., 1:21) %>%
+               rowSums(na.rm = TRUE))
+  
+    CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+    CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+    names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+    stability_across <- merge(phi_result, CV_across_final)
+    
+    stability_across_long<-stability_across %>% 
+      tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+    
+    unique(stability_across_long$year)
+    stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+    
+    summary_sites_East <- rbind(summary_sites_East, stability_across_long)
+    
+    # Graphique 1 - Time series 
+    couleurs_variables <- c("#fc9272","#6baed6")
+    
+    Graph_1 <- ggplot(stability_across_long, aes(x = year, y=value, color=measures)) +
+      annotate("rect", xmin = 2006, xmax = 2010, ymin = -Inf, ymax = Inf,
+           fill = "#f0f0f0", alpha = 1) +
+        annotate("segment", x = 2006.3, xend = 2009.7, y = 1.3, yend = 1.3,
+           arrow = arrow(length = unit(0.2, "cm")), 
+           color = "#636363", size = 0.4) +
+      annotate("text", x = 2006.5, y = 1.35, label = "Taramea", 
+           hjust = 0, color = "#636363", size = 3, fontface = "italic") +
+      geom_vline(xintercept = 2010, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8) +
+      annotate("text", x = 2010.2, y = 1.35, label = "Cyclone", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_vline(xintercept = 2019, color = "#636363", linetype = "dashed", size = 0.8, alpha=0.8)+
+      annotate("text", x = 2019.2, y = 1.35, label = "Bleaching", 
+           hjust = 0, color = "#636363", size = 3, fontface = "bold") +
+      geom_hline(yintercept=0.5, linetype="dotted", "color"= "#343a40", size=1)+
+      geom_point(size = 2) +
+      geom_path() +
+      theme_bw() +
+      #scale_x_continuous(breaks = seq(2006, 2023, by = 2), expand = c(0.0015, 0.0015)) +
+      scale_y_continuous(expand = c(0.002, 0.002),limits=c(0,1.5),breaks=seq(0,1.5,by=0.5)) +
+      labs(x = "Year", y = "Value") +
+      labs(title = i)+
+      theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = c(0.90, 0.85),
+        legend.direction = "vertical",
+        legend.title = element_blank(),
+        legend.text= element_text(size=15, margin = margin(t = 3, unit = "pt")),
+        legend.key = element_blank(),
+        text = element_text(size = 14),
+        strip.background = element_rect(fill = "white"),
+        axis.text.x = element_text(angle = 45, hjust = 1, size=8),
+        panel.border = element_rect(size = 1),
+        axis.title.x = element_text(face=2, size=15, color="black"),
+        axis.title.y=element_text(face=2, size=15, color="black"),
+        legend.background = element_blank(),
+        legend.key.size = unit(0.3, "cm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.spacing.x = unit(4, "pt")) + 
+      scale_x_continuous(n.breaks = 14, limits = c(2006, 2023)) +
+      scale_color_manual(values = couleurs_variables)
+    
+    # Deuxième graphique 
+    
+    lm_model <- lm(CV ~ phi, data = stability_across)
+    
+    slope <- coef(lm_model)[2]
+    intercept <- coef(lm_model)[1]
+    R2 <- summary(lm_model)$r.squared
+    
+    equation_lm <- bquote(atop(CV == .(round(slope, 2)) * phi + .(round(intercept, 2)),
+                              R^2 == .(round(R2, 3))))
+    x_pos <- min(stability_across$phi) + 0.25 * (max(stability_across$phi) - min(stability_across$phi))
+    y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+
+    Graph_lm <-ggplot(stability_across, aes(x= phi, y = CV)) +
+      geom_smooth(method="lm", se=TRUE,color = "#6096ba", fill= "#a3cef1")+
+      annotate("text", x=x_pos, y=y_pos, label=equation_lm, size=4, color="#2b2d42")+
+      geom_point(size = 2.5, color="#343a40") +
+      labs(x = expression(phi), y = "CV") +
+      theme_bw() +
+      labs(title=paste0("Régression linéaire - ", i))+
+      theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="#343a40"),
+          axis.title.y=element_text(face=2, size=8, color="#343a40"),
+          title=element_text(face=2, size=8, color="#343a40"))
+    
+    Graphiques_3[[paste0("regression_", i, "East")]] <- Graph_lm
+    ggsave(filename = paste0("regression_", i, "East",".png"), plot = Graph_lm, width=5, height=5, dpi = 300)
+      
+    Graphiques_2[[paste0("plot_serie_", i, "East")]] <- Graph_1
+    
+    ggsave(filename = paste0("plot_serie_", i, "East", ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+
+}
+
+summary_sites_East_final <- summary_sites_East %>%
+  filter (year > 2005 & year <2023)%>%
+  select(- marine.area) %>%
+  mutate(Coast = "East")
+
+
+summary_site_tot = rbind(summary_sites_North_final, summary_sites_West_final, summary_sites_East_final)
+
+
+```
+
+##4.5. Modèles stats
+
+```{r, Stats, df initial = summary_site_tot}
+
+summary_site_tot_wide <- summary_site_tot %>%
+  group_by(year,Coast, habitat, measures)%>%
+  pivot_wider(names_from = measures, values_from= value )
+
+## --------- Modèle CV  ------
+
+hist_CV = hist(summary_site_tot_wide$CV) # Un gaussien semble être adapté pour CV 
+
+mod_CV=lmer(CV~habitat*Coast+(1|year),data=summary_site_tot_wide) # modèle linéaire mixte
+
+check_model(mod_CV) #niquel
+
+r2(mod_CV) 
+emm_CV = emmeans(mod_CV,pairwise~Coast|habitat,adjust="tukey",type="response", pbkrtest.limit = 5467)
+pairs(emm_CV, adjust="tukey", type="response") # Pas besoin de regrid avec ce genre de modèle 
+
+# On peut également faire les modèles dans l'autre sens pour les effets fixes 
+
+emm_CV2= emmeans(mod_CV,pairwise~habitat|Coast,adjust="tukey",type="response", pbkrtest.limit = 5467)
+pairs(emm_CV2, adjust="tukey", type="response")
+
+# On trace le graphique de prédictions sur le premier modèle emm_CV
+
+predictions_CV=ggeffects::ggemmeans(mod_CV, terms = c("Coast","habitat"))
+
+colnames(predictions_CV)[1]="Coast"
+predictions_CV$Coast=factor(predictions_CV$Coast,levels=c("East","North","West"))
+colnames(predictions_CV)[6]="Habitat"
+predictions_CV$Habitat=factor(predictions_CV$Habitat)
+
+Plot_CV <- ggplot(data= predictions_CV, aes(x = Coast, y = predicted, fill= Habitat))+
+  geom_bar(stat="summary", position= position_dodge(width = 0.85),width=0.85,color=NA)+
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high),position =position_dodge(width = 0.85),width=0.1, size = 0.5,alpha=0.9,show.legend=F)+
+  scale_fill_manual(values = c("#ade8f4", "#bc4749", "grey"))+
+  theme_bw()+
+  labs(y = "Predicted variability of coral communities")+
+  theme_bw()+
+  theme(panel.border = element_rect(size=1),panel.grid.minor=element_blank(),panel.grid.major = element_blank())+
+  theme(legend.title=element_blank(),legend.text = element_text(size = 9,margin = margin(l = 2, unit = "pt")),legend.background=element_blank(),legend.key.size = unit(0.4, "cm"),legend.margin = margin(0, 0, 0, 0),axis.text.x=element_text(size=10),axis.text.y=element_text(size=10),legend.spacing.x = unit(1, 'cm'))
+
+ggsave(filename=paste0("Predictions_CV", ".png"), plot=Plot_CV, width=8, height = 4)
+
+## ------ MODELES PHI --------
+
+hist_phi= hist(summary_site_tot_wide$phi) 
+
+# Tests de 3 modèles pour Phi, le bornage entre 0 et 1 de la valeur de Phi fait tendre le modèle vers un choix de régression bêta
+mod_Phi = lmer(phi~habitat*Coast+(1|year),data=summary_site_tot_wide)
+mod_Phi2 =glmmTMB(phi~habitat*Coast +(1|year),data=summary_site_tot_wide,family=beta_family())
+mod_Phi3 =glmmTMB(phi~habitat*Coast +(1|year),data=summary_site_tot_wide,family=Gamma())
+
+# Vérification des valeurs d'évaluation des modèles --> Comparaison 
+
+check_model(mod_Phi2)
+r2(mod_Phi)
+r2(mod_Phi2)
+AIC(mod_Phi)
+AIC(mod_Phi2)
+
+anova(mod_Phi2, mod_Phi3) # On choisit le modèle bêta Phi2
+
+summary(mod_Phi2)# STD. Dev : 0.15 sur summary Phi 2 Donc ne sert pas forcément de faire la correction
+
+emm_Phi= emmeans(mod_Phi2,pairwise~Coast|habitat,adjust="tukey",type="response", pbkrtest.limit = 5467)
+pairs(regrid(emm_Phi), adjust="tukey", type="response") # Attention à ne pas oublier le regrid
+
+predictions_Phi=ggeffects::ggemmeans(mod_Phi2, terms = c("Coast","habitat"), bias_correction = TRUE)
+
+colnames(predictions_Phi)[1]="Coast"
+predictions_Phi$Coast=factor(predictions_Phi$Coast,levels=c("East","North","West"))
+colnames(predictions_Phi)[6]="Habitat"
+predictions_Phi$Habitat=factor(predictions_Phi$Habitat)
+
+Plot_Phi <- ggplot(data= predictions_Phi, aes(x = Coast, y = predicted, fill= Habitat))+
+  geom_bar(stat="summary", position= position_dodge(width = 0.85),width=0.85,color=NA)+
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high),position =position_dodge(width = 0.85),width=0.1, size = 0.5,alpha=0.9,show.legend=F)+
+  scale_fill_manual(values = c("#ade8f4", "#bc4749", "grey"))+
+  theme_bw()+
+  labs(y = "Predicted synchrony of coral communities")+
+  theme_bw()+
+  theme(panel.border = element_rect(size=1),panel.grid.minor=element_blank(),panel.grid.major = element_blank())+
+  theme(legend.title=element_blank(),legend.text = element_text(size = 9,margin = margin(l = 2, unit = "pt")),legend.background=element_blank(),legend.key.size = unit(0.4, "cm"),legend.margin = margin(0, 0, 0, 0),axis.text.x=element_text(size=10),axis.text.y=element_text(size=10),legend.spacing.x = unit(1, 'cm'))
+
+ggsave(filename=paste0("Predictions_Phi", ".png"), plot=Plot_Phi, width=8, height = 4)
+
+# ------ TEST PERMANOVA -------
+
+# 1. Crée la matrice de distance (ici Euclidean entre Phi et CV) --> PERMANOVA SUR MATRICE DES DISTANCES 
+
+dist_mat <- vegdist(summary_site_tot_wide[, c("phi", "CV")], method = "euclidean")
+
+# 2. PERMANOVA avec facteurs imbriqués
+# Site imbriqué dans Habitat, lui-même imbriqué dans Cote
+summary_site_tot_wide$year <- as.factor(summary_site_tot_wide$year)
+summary_site_tot_wide$Coast <- as.factor(summary_site_tot_wide$Coast)
+summary_site_tot_wide$habitat <- as.factor(summary_site_tot_wide$habitat)
+
+# 3. PERMANOVA imbriquée
+res <- adonis2(dist_mat ~ year + Coast + habitat + Coast*habitat, 
+         data = summary_site_tot_wide, permutations = 999, by= "margin") # Attention l'argument de base (si absent) est by=NULL ce qui n'affiche pas le détail des différents paramètres du modèle. 
+
+print(res) 
+
+# PERMANOVA SUR CV ET PHI SANS MATRICE 
+
+ctrl <- how(nperm = 999)
+setStrata(ctrl) <- summary_site_tot_wide$year
+
+res2 <- adonis2(summary_site_tot_wide[,4:5]~ Coast*habitat ,data=summary_site_tot_wide, method="euclidean", by="margin", permutations = ctrl)
+print(res2)
+
+pairwise.adonis(summary_site_tot_wide[, 4:5], summary_site_tot_wide$Coast)
+
+str(summary_site_tot_wide[, 4:5])
+
+
+```
+
+##4.6. Affichages graphiques
+
+```{r, graphiques}
+
+O_N <- Graphiques_2[["plot_serie_Outer slopeNorth"]]
+O_W <- Graphiques_2[["plot_serie_Outer slopeWest"]]
+O_E <- Graphiques_2[["plot_serie_Outer slopeEast"]]
+
+B_N <- Graphiques_2[["plot_serie_Barrier reefNorth"]]
+B_E <- Graphiques_2[["plot_serie_Barrier reefEast"]]
+B_W <- Graphiques_2[["plot_serie_Barrier reefWest"]]
+
+F_N <- Graphiques_2[["plot_serie_Fringing reefNorth"]]
+F_E <- Graphiques_2[["plot_serie_Fringing reefEast"]]
+F_W <- Graphiques_2[["plot_serie_Fringing reefWest"]]
+
+# Méthode d'assemblage des graphiques avec patchwork 
+
+row1 <- O_N + O_W + O_E
+row2 <- B_N + B_W + B_E
+row3 <- F_N + F_W + F_E
+
+composed_plot <- (row1 / row2 / row3) + 
+  plot_layout(guides = "collect") & 
+  plot_annotation(
+    title = NULL,
+    theme = theme(
+      plot.margin = margin(10, 10, 10, 10),
+      legend.position = "right"))
+
+# Ajouter manuellement des étiquettes en haut avec `wrap_elements()`
+library(grid)
+library(patchwork)
+
+titles <- wrap_elements(grid::textGrob("North Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+titles2 <- wrap_elements(grid::textGrob("West Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+titles3 <- wrap_elements(grid::textGrob("East Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+
+# Combiner les titres avec les 3 colonnes
+final_plot <- (titles | titles2 | titles3) /
+              (composed_plot)+
+  plot_layout(heights = c(0.08, 1)) +
+  theme(legend.position = "right")
+
+# Afficher
+final_plot
+
+# Sauvegarde dans le fichier
+ggsave(filename=paste0("Final_all", ".png"), plot=final_plot, width=13, height = 13)
+
+Final_O_N <- O_N + theme(
+  axis.x.text = element_text(size = 20),
+  panel.grid = element_blank(),
+  legend.position = "right")
+
+Final_O_N 
+
+ggsave(filename=paste0("Final_Outer_slope_North", ".png"), plot=Final_O_N, width=8, height = 6)
+
+## Affichage des graphiques regression 
+
+reg_O_N <- Graphiques_3[["regression_Outer slopeNorth"]]
+reg_O_W <- Graphiques_3[["regression_Outer slopeWest"]]
+reg_O_E <- Graphiques_3[["regression_Outer slopeEast"]]
+
+reg_B_N <- Graphiques_3[["regression_Barrier reefNorth"]]
+reg_B_E <- Graphiques_3[["regression_Barrier reefEast"]]
+reg_B_W <- Graphiques_3[["regression_Barrier reefWest"]]
+
+reg_F_N <- Graphiques_3[["regression_Fringing reefNorth"]]
+reg_F_E <- Graphiques_3[["regression_Fringing reefEast"]]
+reg_F_W <- Graphiques_3[["regression_Fringing reefWest"]]
+
+# Graphiques avec les 3 outer slope les une à cpoté des autres 
+
+Plot_outer_slope <- reg_O_N + reg_O_W + reg_O_E
+
+ggsave(filename=paste0("Regression_Outer_slope_all", ".png"), plot=Plot_outer_slope, width=15, height = 6)
+
+# Outer slope- Côte Nord seulement 
+Final_reg_O_N <- reg_O_N + theme(
+  axis.x.text = element_text(size = 20),
+  panel.grid = element_blank())
+
+ggsave(filename=paste0("Regression_Outer_slope_North", ".png"), plot=Final_reg_O_N, width=8, height = 6)
+
+# Gros fichier final avec les régressions: 
+
+# Méthode d'assemblage des graphiques avec patchwork 
+
+row1_reg <- reg_O_N + reg_O_W + reg_O_E
+row2_reg <- reg_B_N + reg_B_W + reg_B_E
+row3_reg <- reg_F_N + reg_F_W + reg_F_E
+
+composed_plot_reg <- (row1_reg / row2_reg / row3_reg)+ 
+  plot_layout(guides = "collect") & 
+  plot_annotation(
+    title = NULL,
+    theme = theme(
+      plot.margin = margin(10, 10, 10, 10)))
+
+# Ajouter manuellement des étiquettes en haut avec `wrap_elements()`
+library(grid)
+library(patchwork)
+
+titles <- wrap_elements(grid::textGrob("North Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+titles2 <- wrap_elements(grid::textGrob("West Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+titles3 <- wrap_elements(grid::textGrob("East Coast", gp=gpar(fontsize=25, fontface="bold", col="#d9a200")))
+
+# Combiner les titres avec les 3 colonnes
+final_plot_reg <- (titles | titles2 | titles3) /
+              (composed_plot_reg)+
+  plot_layout(heights = c(0.08, 1))
+
+# Afficher
+final_plot_reg
+
+# Sauvegarde dans le fichier
+ggsave(filename=paste0("Final_reg_all", ".png"), plot=final_plot, width=13, height = 13)
+
+
+# On se contente de la régression linéaire car dans l'article la régression Model II n'est en réalité par véritablement utilisé et ne présente pas davantage spécifique --> résultats très proches de la régression linéaire
+
+lm_model_outer <- lm(CV ~ phi, data = stability_across_outer)
+
+slope_outer <- coef(lm_model_outer)[2]
+intercept_outer <- coef(lm_model_outer)[1]
+R2_outer <- summary(lm_model_outer)$r.squared
+
+equation_lm_outer <- bquote(atop(CV == .(round(slope_outer, 2)) * phi + .(round(intercept_outer, 2)),
+                              R^2 == .(round(R2_outer, 3))))
+
+x_pos <- 0.2
+y_pos <- 0.7
+
+Graph_2_outer <-ggplot(stability_across_outer, aes(x= phi, y = CV)) + # On repart sur le jeu de données sans le pivot_longer
+  geom_point(size = 3) +
+  geom_smooth(method="lm", se=TRUE, color = "#ca6702", fill= "#ee9b00")+
+  annotate("text", x=x_pos, y=y_pos, label=equation_lm_outer, size=4,color="#2b2d42")+
+  labs(x = expression(phi), y = "CV") +
+  theme_bw() +
+  labs(title=paste0("Linear regression - ", "Outer slope"))+
+  theme(legend.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.title.x = element_text(face=2, size=10, color="black"),
+        axis.title.y=element_text(face=2, size=8, color="black"),
+        title=element_text(face=2, size=8, color="black"))
+
+Graph_2_outer
+
+ggsave("Graph_2_outer.pdf", plot= Graph_2_outer, device="pdf")
+
+}
+
+```
+
+### Test avec seulement sites pour vérifier que le code roule correctement : E2B et Pihaena qui sont censés êtres des sites syncrhonisés !!
+
+```{r, dfs initiaux = stability_across_br, stability_across_fr, stability_across_outer}
+
+Tests <- 
+
+for (i in Habitats) {
+# On va faire une boucle for pour obtenir pour les 2 sites, les graphiques concernant chacun des habitats !!!
+
+cov.pe<-subset(cover,habitat=="Outer slope")
+coral.pe <- cov.pe[, names(cov.pe) %in% cor]
+coral.pe=cbind(cov.pe[,1:6],coral.pe)
+
+df_outer <- coral.pe %>% 
+  filter(season == "Mar")
+
+df_outer[is.na(df_outer)] <- 0 # Remplace tous les NA par des 0
+df_outer$transect <- as.character (df_outer$transect)
+
+# Agréger les données par année et habitat
+df_outer2 <- df_outer %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+
+df_outer2$season <- NULL
+df_outer2$date <- NULL
+df_outer2$transect <- NULL
+
+df_outer2 <- data.frame(df_outer2)
+
+#df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor] # Ligne inutile car ce trie a déjà été fait plus haut pour obtenir coral.pe
+# coral_habtat<- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame() #Ligne inutile également puisqu'elle ne sert qu'avec la ligne précédente
+
+# Calculer la somme des recouvrements coralliens
+outer_sums <- df_outer2 %>%
+  mutate(sum = select(., 4:24) %>%
+           rowSums(na.rm = TRUE))
+
+Tot_outer <- outer_sums %>% 
+  filter(year >= 2005) # On pourrait supprimer cette ligne car il n'y a que des dates après 2005.
+
+
+# On commence ensuite le calcul de Phi et CV --> ATTENTION: il faut changer le roulement de rollapply qui est dépendant du nombre de ligne que l'on souhaite aggréger
+
+mean_across_outer <- rollapply(Tot_outer[c(4:25)], 24, mean, by=12, fill=NA, na.rm = TRUE)
+mean_across_outer <- cbind(Tot_outer[c(1:3)], mean_across_outer)
+
+var_across_outer <- rollapply(Tot_outer[c(4:25)], 24, var, by=12, fill=NA, na.rm = TRUE)
+var_across_outer <- cbind(Tot_outer[c(1:3)], var_across_outer)
+
+mean_across_outer2 <- mean_across_outer[rowSums(is.na(mean_across_outer[c(4:25)])) != ncol(mean_across_outer[c(4:25)]), ] # On supprime toutes les lignes inutiles après le calcule des moyennes 
+var_across_outer2 <- var_across_outer[rowSums(is.na(var_across_outer[c(4:25)])) != ncol(var_across_outer[c(4:25)]), ] # On fait de même dans le tableau de données des variances 
+
+# Calcul de la synchronie (Phi)
+sqr_var_across_outer <- sqrt(var_across_outer2[c(4:25)]) 
+rho_across_outer <- sqr_var_across_outer %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+
+rho_across_outer2 <- rho_across_outer$rho^2 
+com_variance_across_outer <- var_across_outer2$sum
+phi_across_outer <- data.frame(com_variance_across_outer / rho_across_outer2)
+
+# Résultat pour synchronie
+phi_result_outer <- bind_cols(mean_across_outer2[c(1:2)], phi_across_outer)
+names(phi_result_outer) <- c("year", "marine.area", "phi") # Tableau de résultats de Phi pour Outer slope, les 12 sites confondus 
+
+# Calcul de CV 
+
+sample_mean_across_outer <- mean_across_outer2[-c(1:3,25)]
+stnd_mean_across_outer <- sample_mean_across_outer / mean_across_outer2$sum
+
+var_across_outerNA <- na.omit(var_across_outer2[c(4:24)])
+sample_mean_across_outerNA <- na.omit(sample_mean_across_outer)
+
+stnd_var_across_outer <- sqrt(var_across_outerNA) / sample_mean_across_outerNA  
+CV_across_outer <- stnd_mean_across_outer * stnd_var_across_outer  
+
+CV_com_across_outer <- CV_across_outer %>%  
+  mutate(ALL = select(., 1:21) %>%
+           rowSums(na.rm = TRUE))
+
+CV_across_main_outer <- sqrt(phi_across_outer) * (CV_com_across_outer$ALL)  
+CV_across_final_outer <- bind_cols(var_across_outer2[c(1:3)], CV_across_main_outer)  
+names(CV_across_final_outer) <- c("year", "marine.area", "habitat", "CV")  
+stability_across_outer <- merge(phi_result_outer, CV_across_final_outer)
+
+stability_across_long_outer<-stability_across_outer %>% 
+  tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+
+unique(stability_across_long_outer$year)
+stability_across_long_outer$year <- as.numeric(as.character(stability_across_long_outer$year))
+#stability_across_long_outer$year_plot <- stability_across_long_outer$year + 1--> Inutile car non expliqué dans l'article de la Gump
+
+# Outer slope --> time serie CV and Phi between 2006 and 2024 ! 
+
+couleurs_habitat <- c("#c1121f","#219ebc")
+
+Graph_1_outer <- ggplot(stability_across_long_outer, aes(x = year, y=value, color=measures)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "Value") +
+  labs(title = "Outer slope")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.75, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2024)) +
+  scale_color_manual(values = couleurs_habitat)
+
+Graph_1_outer
+
+ggsave("Graph_1_outer.pdf", plot= Graph_1_outer, device="pdf", width=6, height=4 )
+
+# On se contente de la régression linéaire car dans l'article la régression Model II n'est en réalité par véritablement utilisé et ne présente pas davantage spécifique --> résultats très proches de la régression linéaire
+
+lm_model_outer <- lm(CV ~ phi, data = stability_across_outer)
+
+slope_outer <- coef(lm_model_outer)[2]
+intercept_outer <- coef(lm_model_outer)[1]
+R2_outer <- summary(lm_model_outer)$r.squared
+
+equation_lm_outer <- bquote(atop(CV == .(round(slope_outer, 2)) * phi + .(round(intercept_outer, 2)),
+                              R^2 == .(round(R2_outer, 3))))
+
+x_pos <- 0.2
+y_pos <- 0.7
+
+Graph_2_outer <-ggplot(stability_across_outer, aes(x= phi, y = CV)) + # On repart sur le jeu de données sans le pivot_longer
+  geom_point(size = 3) +
+  geom_smooth(method="lm", se=TRUE, color = "#ca6702", fill= "#ee9b00")+
+  annotate("text", x=x_pos, y=y_pos, label=equation_lm_outer, size=4,color="#2b2d42")+
+  labs(x = expression(phi), y = "CV") +
+  theme_bw() +
+  labs(title=paste0("Linear regression - ", "Outer slope"))+
+  theme(legend.background = element_blank(),
+        panel.grid.major = element_blank(), 
+        panel.grid.minor = element_blank(),
+        axis.title.x = element_text(face=2, size=10, color="black"),
+        axis.title.y=element_text(face=2, size=8, color="black"),
+        title=element_text(face=2, size=8, color="black"))
+
+Graph_2_outer
+
+ggsave("Graph_2_outer.pdf", plot= Graph_2_outer, device="pdf")
+
+
+
+```
+
+## 4.4 Appearing on the same graph of the 3 CV and 3 phi (3 habitats)
+
+```{r, dfs initiaux = stability_across_br, stability_across_fr, stability_across_outer}
+
+df_final <- rbind(stability_across_br, stability_across_fr, stability_across_outer)
+
+# Graphique des CV
+
+couleurs_tot <- c("#edae49", "#d1495b", "#00798c")
+
+Graph_CV_tot <- ggplot(df_final, aes(x = year, y=CV, color=habitat)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "CV") +
+  labs(title = "CV for each habitat")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.75, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2024)) +
+  scale_color_manual(values = couleurs_tot)
+
+Graph_CV_tot
+
+ggsave("Graph_CV_tot.pdf", plot= Graph_CV_tot, device="pdf", width=8, height = 5)
+
+# Graphique des Phi 
+
+Graph_Phi_tot <- ggplot(df_final, aes(x = year, y=phi, color=habitat)) +
+  geom_point(size = 4) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = expression(phi)) +
+  labs(title = "Phi for each habitat")+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.90, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")
+  ) +
+  scale_x_continuous(n.breaks = 11, limits = c(2005, 2024)) +
+  scale_color_manual(values = couleurs_tot)
+
+Graph_Phi_tot
+
+ggsave("Graph_Phi_tot.pdf", plot= Graph_Phi_tot, device="pdf", width=8, height = 5)
+
+
+
+```
+
+## 4.5. "For" loop for each habitat (12 sites) --\> A RETRAVAILLER ?
+
+```{r, df initial = coral.pe}
+
+### PHI et CV sur tous les sites mais seulement un habitat à la fois.
+
+cor <- c("Acanthastrea", "Acropora", "Astrea", "Astreopora", "CorNonId", "Coscinaraea",
+         "Cyphastrea", "Dipsastrea", "Fungia", "Gardineroseris", "Goniastrea",
+         "Herpolitha", "Leptastrea", "Leptoseris", "Lobophyllia", "Millepora",
+         "Montipora", "Napopora", "Pavona", "Pocillopora", "Phymastrea",
+         "Porites", "Psammocora")
+
+Habitats <- c("Outer slope", "Fringing reef", "Barrier reef")
+
+# On repart du jeu de données "cover" et on va se contenter de regarder la pente externe par exemple 
+
+cov.pe<-subset(cover,habitat=="Outer slope")
+coral.pe <- cov.pe[, names(cov.pe) %in% cor]
+coral.pe=cbind(cov.pe[,1:6],coral.pe)
+
+for (i in Habitats) {
+  
+  print(paste("Traitement de l'habitat: ", i))  # Vérifier l'avancement
+  
+  # Filtrer les données pour le site en cours
+  df_habitat <- cover %>%  
+    filter(habitat== i)%>% 
+    filter(season =="Mar")
+  
+  if (nrow(df_habitat) == 0) {
+    print(paste("⚠️ Aucune donnée pour", i, "- Passage au suivant."))
+    next  # Passe à l'habitat suivant si l'habitat est vide. Ces quelques lignes de code permettent également de vérifier si 
+  }
+  
+  df_habitat[is.na(df_habitat)] <- 0 # Remplace tous les NA par des 0
+  
+  # Agréger les données par année et habitat
+  df_blue <- df_habitat %>% 
+    group_by(year, marine.area, habitat) %>%  
+    dplyr::summarise_all(mean, na.rm=TRUE)
+  
+  df_blue$season <- NULL 
+  df_blue$date <- NULL
+  df_blue$transect <- NULL
+  
+  df_blue_site <- data.frame(df_blue_site)
+  
+  df_trie_site <- df_blue_site[, names(df_blue_site) %in% cor]
+  coral_habtat<- cbind(df_blue_site[,1:3], df_trie_site) %>% as.data.frame()
+  
+  # Calculer la somme des recouvrements coralliens
+  site_sums <- df_trie %>%
+    mutate(sum = select(., 4:24) %>%
+             rowSums(na.rm = TRUE))
+  
+  Tot_sums <- site_sums %>% 
+    filter(habitat == i, year >= 2006)
+  
+  # Calcul de Phi et CV
+  mean_across <- rollapply(Tot_sums[c(4:25)], 6, mean, by=3, fill=NA, na.rm = TRUE)
+  mean_across <- cbind(Tot_sums[c(1:3)], mean_across)
+  
+  var_across <- rollapply(Tot_sums[c(4:25)], 6, var, by=3, fill=NA, na.rm = TRUE)
+  var_across <- cbind(Tot_sums[c(1:3)], var_across)
+  
+  mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+  var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+  
+  # Calcul de la synchronie (Phi)
+  sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+  rho_across <- sqr_var_across %>%
+    mutate(rho = select(., 1:21) %>%
+             rowSums(na.rm = FALSE)) 
+  
+  rho_across_V2 <- rho_across$rho^2 
+  com_variance_across <- var_across_2$sum
+  phi_across <- data.frame(com_variance_across / rho_across_V2)
+  
+  # Résultat pour synchronie
+  phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+  names(phi_result) <- c("year", "marine.area", "phi")
+  
+  # Graphique intermédiaire: 
+  
+  # Calcul de CV
+  sample_mean_across <- mean_across_2[-c(1:3,25)]
+  stnd_mean_across <- sample_mean_across / mean_across_2$sum
+  
+  var_across_NA <- na.omit(var_across_2[c(4:24)])
+  sample_mean_across_NA <- na.omit(sample_mean_across)
+  
+  stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+  CV_across <- stnd_mean_across * stnd_var_across  
+  
+  CV_com_across <- CV_across %>%  
+    mutate(ALL = select(., 1:21) %>%
+             rowSums(na.rm = TRUE))
+  
+  CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+  CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+  names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+  stability_across <- merge(phi_result, CV_across_final)
+  
+  stability_across_long<-stability_across %>% 
+    tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+  
+  unique(stability_across_long$year)
+  stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+  stability_across_long$year_plot <- stability_across_long$year + 1
+  
+  # Premier graphique - série temporelle 
+  
+  couleurs <- c("#440154","#21908C")
+  
+  Graph_1 <- ggplot(stability_across_long, aes(x = year_plot, y=value, color=measures)) +
+    geom_point(size = 4) +
+    geom_path() +
+    theme_bw() +
+    labs(x = "Year", y = "Value") +
+    labs(title = i)+
+    theme(
+      text = element_text(size = 12),
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      legend.position = c(0.85, 0.25),
+      legend.title = element_blank(),
+      legend.background = element_blank(),
+      panel.grid.major = element_blank(),
+      panel.grid.minor = element_blank(),
+      axis.title.x = element_text(face=2, size=4, color="grey"),
+      axis.title.y=element_text(face=2, size=4, color="grey"),
+      title=element_text(face=2, size=6, color="black")
+    ) +
+    scale_x_continuous(n.breaks = 11, limits = c(2006, 2024)) +
+    scale_color_manual(values = couleurs)
+  
+  Graphiques[[paste0("plot_serie_", i)]] <- Graph_1
+  
+  # Second graphique - Major axis regression + Equation et R2 affichés
+  
+  phi_regression_II <- lmodel2(CV ~ phi, data=stability_across, "relative", "relative", 999)
+  phi_cor<-cor(stability_across$CV,stability_across$phi, method = "pearson")
+  
+  slope <- phi_regression_II$regression.results[2, "Slope"]
+  intercept <- phi_regression_II$regression.results[2, "Intercept"]
+  R2 <- phi_regression_II$rsquare
+  
+  equation <- paste0("y = ", round(slope, 2), "x + ", round(intercept, 2), "\nR² = ", round(R2, 3))
+  
+  x_pos <- min(stability_across$phi) + 0.15 * (max(stability_across$phi) - min(stability_across$phi))
+  y_pos <- max(stability_across$CV) - 0.05 * (max(stability_across$CV) - min(stability_across$CV))
+  
+  Graph_2<-ggplot(stability_across, aes(x= phi, y = CV)) +
+    geom_point(size = 3, alpha = 0.6) +
+    geom_abline(slope=slope, intercept=intercept, color="pink", size=2)+
+    annotate("text", x=x_pos, y=y_pos, label=equation, size=5,color="black")+
+    labs(x = "phi", y = "CV") +
+    theme_bw() +
+    labs(title=paste0("Régression Model II - ",i))+
+    theme(legend.background = element_blank(),
+          panel.grid.major = element_blank(), 
+          panel.grid.minor = element_blank(),
+          axis.title.x = element_text(face=2, size=10, color="red"),
+          axis.title.y=element_text(face=2, size=10, color="red"),
+          title=element_text(face=2, size=10, color="black"))
+  
+  Graph_2
+  
+  Graphiques[[paste0("regression_reg_II_", i)]] <- Graph_2
+  
+}
+
+```
+
+##4.6. Clustering des sites en fonction de la couverture corallienne--\> abondance relative des genres de la couverture totale
+
+```{r}
+
+sub.pe.cor$Substrate_cut=sub.pe.cor$Substrate
+sub.pe.cor$Substrate_cut[!sub.pe.cor$Substrate %in%c("Pocillopora","Acropora","Montipora","Porites")]="Others" #rename all other generas as "Others"
+
+data_correlation=melt(sub.pe.cor, id=c("Year","Marine.Area","Transect","Substrate_cut"), measure.vars="proportion", na.rm=FALSE)
+data_correlation=cast(data_correlation,Year+Marine.Area+Transect ~ Substrate_cut,sum,add.missing = F)
+
+cover_all_pe=sub.pe.cor %>%
+  group_by(Campaign,Year,Season,Date,Observer,Marine.Area,Habitat,Transect,Coast) %>%
+  dplyr::summarise(total_cover = sum(proportion, na.rm = TRUE))
+
+matrix_correlation=merge(data_correlation,cover_all_pe[,c("Year","Marine.Area","Transect","total_cover")],by=c("Year","Marine.Area","Transect"),all.x=T)
+correlation_results=cor(data_correlation[, c("Pocillopora", "Acropora", "Montipora", "Porites")], 
+                   data_correlation$total_cover, use = "complete.obs",method="spearman")
+
+data_proportion=matrix_correlation
+
+# Calculer la proportion de chaque genre par rapport à total_cover
+data_proportion=data_model %>%
+  mutate(
+    Acropora_prop = Acropora / total_cover,
+    Montipora_prop = Montipora / total_cover,
+    Porites_prop = Porites / total_cover,
+    Pocillopora_prop = Pocillopora / total_cover,
+    Others_prop = Others / total_cover
+  ) %>%
+  select(Year, Marine.Area, Transect, starts_with("Acropora_prop"), 
+         starts_with("Montipora_prop"), starts_with("Porites_prop"), 
+         starts_with("Pocillopora_prop"), starts_with("Others_prop")) %>%
+  pivot_longer(cols = starts_with("Acropora_prop") | starts_with("Montipora_prop") | 
+                      starts_with("Porites_prop") | starts_with("Pocillopora_prop") | 
+                      starts_with("Others_prop"), 
+               names_to = "Genre", values_to = "Proportion") %>%
+  mutate(Genre = gsub("_prop", "", Genre))  # Nettoyer les noms de colonnes
+
+###Idem mais par année, tout site confondu
+# Étape 1 : Calculer le total de chaque genre par année (somme sur toutes les zones)
+data_total_year=data_model %>%
+  group_by(Year) %>%
+  dplyr::summarise(
+    total_Acropora = sum(Acropora, na.rm = TRUE),
+    total_Montipora = sum(Montipora, na.rm = TRUE),
+    total_Porites = sum(Porites, na.rm = TRUE),
+    total_Pocillopora = sum(Pocillopora, na.rm = TRUE),
+    total_Others = sum(Others, na.rm = TRUE),
+    total_cover = total_Acropora+total_Montipora+total_Porites+total_Pocillopora+total_Others
+  ) %>%
+  ungroup()
+
+# Étape 2 : Calculer la proportion relative de chaque genre par rapport au total global (total_cover)
+data_relative=data_total_year %>%
+  mutate(
+    Acropora_prop = total_Acropora / total_cover,
+    Montipora_prop = total_Montipora / total_cover,
+    Porites_prop = total_Porites / total_cover,
+    Pocillopora_prop = total_Pocillopora / total_cover,
+    Others_prop = total_Others / total_cover
+  ) %>%
+  select(Year, starts_with("Acropora_prop"), starts_with("Montipora_prop"), 
+         starts_with("Porites_prop"), starts_with("Pocillopora_prop"), 
+         starts_with("Others_prop")) %>%
+  pivot_longer(cols = -Year, names_to = "Genre", values_to = "Proportion") %>%
+  mutate(Genre = gsub("_prop", "", Genre))  # Nettoyer les noms de colonnes
+
+data_relative$Year=as.factor(data_relative$Year)
+data_relative$Genre=factor(data_relative$Genre,levels=c("Acropora","Montipora","Pocillopora","Porites","Others"))
+
+ggplot(data_relative, aes(x = Year, y = Proportion*100, fill = Genre)) +
+        geom_bar(stat = "identity",alpha=0.8,show.legend=T)+
+        labs(
+          x ="",
+          y = "Relative abundance (%)"
+        ) +
+        theme_bw() +
+        scale_y_continuous(expand=c(0.002,0.002))+
+        theme(panel.border = element_rect(size = 1),legend.direction="horizontal",legend.position="bottom",plot.title=element_text(face="bold"),panel.grid.major = element_blank(), panel.grid.minor = element_blank())+theme(plot.margin = margin(10,10,10,10),axis.text.x = element_text(size=10),legend.title=element_text(size=10))+
+    scale_fill_manual(name="Genera",values=palette)+
+     scale_color_manual(name="Genera",values=palette)+
+  theme(legend.text = element_text(size = 10,margin = margin(t = 0, unit = "lines")),legend.background=element_blank(),legend.key.size = unit(0.3, "cm"),legend.spacing.y = unit(6, "pt"),legend.margin = margin(0, 0, 0, 0))
+```
+
+Boucle à retravailler:
+
+for (i in Habitat) {
+
+cov \<- subset(cover, habitat==i) coral \<- cov\[, names(cov) %in% cor\] coral = cbind(cov\[,1:6\],coral)
+
+for (j in Coast) { df \<- coral %\>% filter (season =="Mar") %\>% filter (marine.area %in% j)
+
+```         
+df[is.na(df)] <- 0
+df$transect <- as.character (df$transect)
+
+df_2 <- df %>% 
+  group_by(year, marine.area, habitat) %>%  
+  dplyr::summarise_all(mean, na.rm=TRUE)
+
+df_2$season <- NULL
+df_2$date <- NULL
+df_2$transect <- NULL
+
+df_2 <- data.frame(df_2)
+
+sums <- df_2 %>%
+  mutate(sum = select(., 4:24) %>%
+           rowSums(na.rm = TRUE))
+
+mean_across <- rollapply(sums[c(4:25)], 8, mean, by=4, fill=NA, na.rm = TRUE)
+mean_across <- cbind(sums[c(1:3)], mean_across)
+
+var_across <- rollapply(sums[c(4:25)], 8, var, by=4, fill=NA, na.rm = TRUE)
+var_across <- cbind(sums[c(1:3)], var_across)
+
+mean_across_2 <- mean_across[rowSums(is.na(mean_across[c(4:25)])) != ncol(mean_across[c(4:25)]), ]
+var_across_2 <- var_across[rowSums(is.na(var_across[c(4:25)])) != ncol(var_across[c(4:25)]), ]
+
+# Calcul de la synchronie (Phi)
+sqr_var_across <- sqrt(var_across_2[c(4:25)]) 
+rho_across <- sqr_var_across %>%
+  mutate(rho = select(., 1:21) %>%
+           rowSums(na.rm = FALSE)) 
+
+rho_across_2 <- rho_across$rho^2 
+com_variance_across <- var_across_2$sum
+phi_across <- data.frame(com_variance_across / rho_across_2)
+
+# Résultat pour synchronie
+phi_result <- bind_cols(mean_across_2[c(1:2)], phi_across)
+names(phi_result) <- c("year", "marine.area", "phi")
+
+# Calcul de CV 
+sample_mean_across <- mean_across_2[-c(1:3,25)]
+stnd_mean_across <- sample_mean_across / mean_across_2$sum
+
+var_across_NA <- na.omit(var_across_2[c(4:24)])
+sample_mean_across_NA <- na.omit(sample_mean_across)
+
+stnd_var_across <- sqrt(var_across_NA) / sample_mean_across_NA  
+CV_across <- stnd_mean_across * stnd_var_across
+
+CV_com_across <- CV_across %>%  
+  mutate(ALL = select(., 1:21) %>%
+           rowSums(na.rm = TRUE))
+
+CV_across_main <- sqrt(phi_across) * (CV_com_across$ALL)  
+CV_across_final <- bind_cols(var_across_2[c(1:3)], CV_across_main)  
+names(CV_across_final) <- c("year", "marine.area", "habitat", "CV")  
+stability_across <- merge(phi_result, CV_across_final)
+
+stability_across_long<-stability_across %>% 
+  tidyr::pivot_longer(cols = c(phi,CV), names_to = "measures", values_to = "value")
+
+unique(stability_across_long$year)
+stability_across_long$year <- as.numeric(as.character(stability_across_long$year))
+#stability_across_long_outer$year_plot <- stability_across_long_outer$year + 1--> Inutile car non expliqué dans l'article de la Gump
+
+# Graphique 1 - Time series 
+couleurs_habitat <- c("#c1121f","#219ebc")
+
+Graph_1 <- ggplot(stability_across_long, aes(x = year, y=value, color=measures)) +
+  geom_vline(xintercept = 2010, linetype ="dashed", color="#343a40", size=1)+
+  geom_vline(xintercept=2019, linetype="dashed", color= "#343a40", size=1)+
+  geom_point(size = 2) +
+  geom_path() +
+  theme_bw() +
+  labs(x = "Year", y = "Value") +
+  labs(title = paste0(i,j))+
+  ylim(0,1.3)+
+  theme(
+    text = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = c(0.90, 0.85),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.title.x = element_text(face=2, size=8, color="black"),
+    axis.title.y=element_text(face=2, size=8, color="black"),
+    title=element_text(face=2, size=10, color="black")) +
+  scale_x_continuous(n.breaks = 11, limits = c(2006, 2024)) +
+  scale_color_manual(values = couleurs)
+
+Graphiques_2[[paste0("plot_serie_", j)]] <- Graph_1
+
+ggsave(filename = paste0("plot_serie_", i, j, ".png"), plot = Graph_1, width = 8, height = 5, dpi = 300)
+```
+
+} }
